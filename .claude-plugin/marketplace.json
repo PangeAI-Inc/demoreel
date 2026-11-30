@@ -1,0 +1,12 @@
+{
+  "name": "demoreel",
+  "owner": { "name": "PangeAI" },
+  "metadata": { "description": "Claude Code plugin that turns a project built with PangeAI into a one-minute demo video." },
+  "plugins": [
+    {
+      "name": "demoreel",
+      "source": "./",
+      "description": "Turns a project into a 60-second demo video: real screen recordings cut with titles and captions, team card and a \"Created with PangeAI\" outro, set to your own music track."
+    }
+  ]
+}
