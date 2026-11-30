@@ -1,0 +1,86 @@
+# Recording the product
+
+## Route A: `webrec` (headless, scripted)
+
+```bash
+HV webrec <dir> --name demo1 --url <url> --steps rec/demo1.steps.json [--size 1600x900]
+```
+
+Opens the URL in a headless browser at 2x pixel density (a 1600x900 viewport records at 3200x1800), runs the
+steps, and writes `rec/demo1.mp4`. The first run installs `puppeteer-core` into
+`~/.cache/demoreel`. The browser is the one HyperFrames downloads for rendering
+(`hyperframes browser ensure`), so nothing has to be installed; `CHROME_PATH` points it at any other
+Chromium-based browser (Chrome, Edge, Brave, Arc) if you need one.
+
+Steps are a JSON array, one key per step:
+
+| step | does |
+|---|---|
+| `{"wait": 1.2}` | hold, seconds |
+| `{"focus": "css"}` | scroll that element to the middle and report its rectangle as a `--crop` value |
+| `{"move": T}` / `{"hover": T}` | glide the pointer there |
+| `{"click": T}` | glide, press, release |
+| `{"drag": [T, T]}` | press at the first, glide to the second, release |
+| `{"type": "text", "delay": 45}` | type into the focused field, ms per key |
+| `{"press": "Enter"}` | one key |
+| `{"scroll": 600}` | smooth wheel scroll, pixels |
+| `{"mark": "name"}` | note the time; printed in the result so you know where to cut |
+
+`T` is a CSS selector, `"text=Visible label"`, or `[x, y]` in viewport pixels.
+
+Example:
+
+```json
+[{"focus": "#demo .stage"}, {"wait": 1.2}, {"mark": "go"},
+ {"click": "text=Run analysis"}, {"wait": 2.6}, {"click": "text=Back"}, {"wait": 2}]
+```
+
+The result line is JSON: `seconds`, `marks` (times in the recording) and `crops`. Pass a crop straight to
+`HV clip --crop`, and start the clip at the mark.
+
+Good practice:
+
+- Read the app's markup first and target stable selectors (ids, aria labels). A failed step is printed and
+  skipped, so read the output.
+- Put `focus` first. Later targets only scroll the page when they are off screen, so the crop stays valid.
+- Leave a wait after each action long enough for the animation to finish, plus a beat to read it.
+- One recording per clip. Short recordings are easier to cut than one long tour.
+- Pages that need a login: route B, or ask the user for a demo account and never type real passwords.
+- A local file works as the URL too (`file:///.../index.html`).
+- A scouting pass (`[{"wait":1},{"scroll":800},{"wait":1}, ...]` then `HV frames`) is a quick way to see
+  what the app looks like before planning beats.
+
+## Route B: `record` (plain screen recording)
+
+For anything that is not a page you can script: desktop and mobile apps, a terminal, a game, or a site
+that only works in the user's signed-in browser, whichever browser that is.
+
+```bash
+HV record <dir> --name demo1 --seconds 14                      # whole screen
+HV record <dir> --name demo1 --seconds 14 --region 80,120,1440,900
+HV record <dir> --name demo1 --seconds 14 --app Safari --back Claude   # macOS: that app's front window
+```
+
+- macOS uses `screencapture`; `--app` brings the app forward and records its front window (reading the
+  window needs Accessibility permission; without it the whole screen is recorded). `--url` opens a page in
+  that app first. `--back` returns focus to another app afterwards.
+- Windows and X11 Linux use ffmpeg (`gdigrab`, `x11grab`); these two paths are untested. On Wayland, or
+  whenever this fails, have the user record with the system tool and put the file in `rec/`.
+- It records whatever is on screen for those seconds, so tell the user first, and run it in the background
+  while the app is being used. If no file appears on macOS, the app running the command lacks Screen
+  Recording permission (System Settings > Privacy & Security).
+
+A screen recording contains things that must not reach the film: toolbars and tabs, notifications, the
+user's name or avatar, a browser extension's overlays, a second pointer. Use `HV frames` and pick the panel
+and the time window where none of them show, then crop to that panel.
+
+## Cutting
+
+```bash
+HV frames <video> [--step 0.5]
+HV clip <dir> --src rec/demo1.mp4 --name demo1 --ss 2.1 --to 8.3 [--crop w:h:x:y] [--speed 1.5]
+```
+
+`frames` prints how tile positions map to seconds and source pixels. `--speed` above 1 shortens slow
+waits (a loading state), but never speed up typing or pointer travel so far that it looks unreal; 2x is
+the ceiling. Clips come out at 30 fps, at most 1920 wide.
