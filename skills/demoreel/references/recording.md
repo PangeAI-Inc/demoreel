@@ -3,7 +3,7 @@
 ## Route A: `webrec` (headless, scripted)
 
 ```bash
-HV webrec <dir> --name demo1 --url <url> --steps rec/demo1.steps.json [--size 1600x900]
+HV webrec <dir> --name demo1 --url <url> --steps rec/demo1.steps.json [--size 1600x900] [--scheme dark]
 ```
 
 Opens the URL in a headless browser at 2x pixel density (a 1600x900 viewport records at 3200x1800), runs the
@@ -17,7 +17,9 @@ Steps are a JSON array, one key per step:
 | step | does |
 |---|---|
 | `{"wait": 1.2}` | hold, seconds |
-| `{"focus": "css"}` | scroll that element to the middle and report its rectangle as a `--crop` value |
+| `{"focus": "css", "pad": 40, "aspect": "16:9"}` | scroll that element to the middle and report its rectangle as a `--crop` value; `pad` (CSS px) and `aspect` are optional and grow the rectangle |
+| `{"start": true}` | begin recording here; everything before it is setup and is not in the file |
+| `{"eval": "js"}` | run JavaScript in the page, e.g. to set state or `localStorage` |
 | `{"move": T}` / `{"hover": T}` | glide the pointer there |
 | `{"click": T}` | glide, press, release |
 | `{"drag": [T, T]}` | press at the first, glide to the second, release |
@@ -26,7 +28,9 @@ Steps are a JSON array, one key per step:
 | `{"scroll": 600}` | smooth wheel scroll, pixels |
 | `{"mark": "name"}` | note the time; printed in the result so you know where to cut |
 
-`T` is a CSS selector, `"text=Visible label"`, or `[x, y]` in viewport pixels.
+`T` is a CSS selector, `"text=Visible label"`, or `[x, y]` in viewport pixels. `text=` looks at buttons,
+links, tabs and inputs first (exact label, then a label that contains it; the first one in the page wins)
+and only then at other text. When a label appears more than once, use a CSS selector.
 
 Example:
 
@@ -35,7 +39,11 @@ Example:
  {"click": "text=Run analysis"}, {"wait": 2.6}, {"click": "text=Back"}, {"wait": 2}]
 ```
 
-The result line is JSON: `seconds`, `marks` (times in the recording) and `crops`. Pass a crop straight to
+`--steps` is looked up in the current folder first, then in the work folder. `--scheme dark` or `light`
+sets the `prefers-color-scheme` the page sees.
+
+The result line is JSON: `marks` (seconds into the recorded file) and `crops`; the line after it gives the
+file's real length. Pass a crop straight to
 `HV clip --crop`, and start the clip at the mark.
 
 Good practice:
@@ -43,6 +51,10 @@ Good practice:
 - Read the app's markup first and target stable selectors (ids, aria labels). A failed step is printed and
   skipped, so read the output.
 - Put `focus` first. Later targets only scroll the page when they are off screen, so the crop stays valid.
+- Focus on the smallest element that holds the action, with `aspect: "16:9"`. A crop of a whole wide stage
+  leaves a small component in a long strip.
+- Do the setup (theme switch, opening a tab, scrolling) before `{"start": true}` so the file begins on the
+  moment that matters.
 - Leave a wait after each action long enough for the animation to finish, plus a beat to read it.
 - One recording per clip. Short recordings are easier to cut than one long tour.
 - Pages that need a login: route B, or ask the user for a demo account and never type real passwords.
@@ -77,10 +89,11 @@ and the time window where none of them show, then crop to that panel.
 ## Cutting
 
 ```bash
-HV frames <video> [--step 0.5]
+HV frames <video> [--step 0.5] [--from 2 --to 9]
 HV clip <dir> --src rec/demo1.mp4 --name demo1 --ss 2.1 --to 8.3 [--crop w:h:x:y] [--speed 1.5]
 ```
 
-`frames` prints how tile positions map to seconds and source pixels. `--speed` above 1 shortens slow
+`frames` prints how tile positions map to seconds and source pixels; each tile is the exact frame at its
+time. `--from` and `--to` zoom the sheet into a part of a long recording. `--speed` above 1 shortens slow
 waits (a loading state), but never speed up typing or pointer travel so far that it looks unreal; 2x is
 the ceiling. Clips come out at 30 fps, at most 1920 wide.

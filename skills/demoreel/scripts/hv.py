@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """demoreel: one tool, from video.json to a 60 s film.
 
+  hv.py doctor                      check ffmpeg, node and python before starting
   hv.py init <dir> --name "Project" --team "Ann, Bo" --line "What it does"
   hv.py storyboard <dir>            low-fi hand-drawn storyboard.html from video.json
   hv.py record <dir> --name demo1 --seconds 12 [--app Safari] [--region x,y,w,h]   any app or the whole screen
@@ -61,6 +62,31 @@ def esc(s):
     return html.escape(str(s), quote=False)
 
 
+def cmd_doctor(a):
+    ok = True
+    hint = {"darwin": "brew install %s", "win32": "winget install %s"}.get(sys.platform, "sudo apt install %s")
+    print("python   %s  %s" % ("ok     " if sys.version_info >= (3, 8) else "TOO OLD", sys.version.split()[0]))
+    ok &= sys.version_info >= (3, 8)
+    for tool, pkg in (("ffmpeg", "ffmpeg"), ("ffprobe", "ffmpeg"), ("node", "nodejs" if sys.platform.startswith("linux") else "node"), ("npx", "npm" if sys.platform.startswith("linux") else "node")):
+        path = shutil.which(tool)
+        print("%-8s %s  %s" % (tool, "ok     " if path else "MISSING", path or hint % pkg))
+        ok &= bool(path)
+    if shutil.which("ffmpeg"):
+        enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+        has = "libx264" in enc
+        print("libx264  %s" % ("ok" if has else "MISSING  this ffmpeg build has no H.264 encoder; install a full build"))
+        ok &= has
+    if shutil.which("node"):
+        v = subprocess.run(["node", "--version"], stdout=subprocess.PIPE, text=True).stdout.strip()
+        good = int(v.lstrip("v").split(".")[0] or 0) >= 18
+        print("node     %s  %s" % ("ok     " if good else "TOO OLD", v + ("" if good else " (need 18 or newer)")))
+        ok &= good
+    print("\nReady." if ok else "\nFix the lines above, then run doctor again.")
+    print("The first recording or build downloads about 500 MB (HyperFrames and its headless browser).")
+    if not ok:
+        sys.exit(1)
+
+
 def cmd_init(a):
     os.makedirs(a.dir, exist_ok=True)
     p = os.path.join(a.dir, "video.json")
@@ -71,19 +97,19 @@ def cmd_init(a):
         "project": a.name, "team": team, "one_liner": a.line or "",
         "event": a.event or "", "music": "", "music_start": 0,
         "beats": [
-            {"id": "hook", "kind": "title", "dur": 4, "text": "What if *one sentence* did it?"},
+            {"id": "hook", "kind": "title", "dur": 4, "text": "REPLACE: the hook, a *feeling* or question"},
             {"id": "problem", "kind": "title", "dur": 5, "eyebrow": "The problem",
-             "text": "Today it takes *three tools* and an afternoon."},
+             "text": "REPLACE: one concrete *pain* today"},
             {"id": "name", "kind": "title", "dur": 3, "eyebrow": "Meet", "text": "*%s*" % a.name,
              "sub": a.line or ""},
-            {"id": "demo1", "kind": "clip", "src": "clips/demo1.mp4", "caption": "Ask in plain words.",
+            {"id": "demo1", "kind": "clip", "src": "clips/demo1.mp4", "dur": 6, "caption": "REPLACE: what clip 1 shows",
              "sketch": "what the recording shows"},
-            {"id": "demo2", "kind": "clip", "src": "clips/demo2.mp4", "caption": "Watch it work.",
+            {"id": "demo2", "kind": "clip", "src": "clips/demo2.mp4", "dur": 6, "caption": "REPLACE: what clip 2 shows",
              "sketch": "what the recording shows"},
-            {"id": "demo3", "kind": "clip", "src": "clips/demo3.mp4", "caption": "Get the answer.",
+            {"id": "demo3", "kind": "clip", "src": "clips/demo3.mp4", "dur": 6, "caption": "REPLACE: what clip 3 shows",
              "sketch": "what the recording shows"},
             {"id": "result", "kind": "title", "dur": 5, "eyebrow": "The result",
-             "text": "From an afternoon to *a minute*."},
+             "text": "REPLACE: what *changed*"},
             {"id": "team", "kind": "team", "dur": 5},
         ],
     }
@@ -97,7 +123,7 @@ def beat_dur(d, b):
     if b["kind"] == "clip":
         p = os.path.join(d, b["src"])
         if not os.path.exists(p):
-            return float(b.get("dur") or 8.0)
+            return float(b.get("dur") or 6.0)
         own = round(probe(p)[0] - 0.05, 2)
         if b.get("dur") and float(b["dur"]) > own:
             if b["id"] not in WARNED:
@@ -134,6 +160,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#0A0B0B}
 .g{background:linear-gradient(100deg,#37E1FB,#ACC893);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 /* gradient text is painted only inside the line box: pad it so descenders (g, p, y) are not cut */
 .g,.eb span,.kick span{padding:.14em 0 .24em;margin:-.14em 0 -.24em}
+.ti,.sub,.cap,.names{text-wrap:balance}
 .w{display:inline-block;white-space:pre;opacity:0}
 .stack{position:absolute;left:0;top:0;width:1920px;height:1080px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:38px;padding-bottom:20px}
 .eb{text-align:center;font-size:30px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;opacity:0}
@@ -201,9 +228,9 @@ def html_title(b, D):
     js = GLOW_JS % {"D": D}
     if b.get("eyebrow"):
         body += '<p class="eb" id="eb"><span>%s</span></p>' % esc(b["eyebrow"])
-        js += "show('#eb', 0.1);\n"
+        js += "show('#eb', 0);\n"
     body += '<p class="ti" id="ti" style="font-size:%dpx">%s</p>' % (size, words(b["text"]))
-    js += "rise('#ti .w', %s, 0.08);\n" % (0.3 if b.get("eyebrow") else 0.15)
+    js += "rise('#ti .w', %s, 0.08);\n" % (0.12 if b.get("eyebrow") else 0)
     if b.get("sub"):
         body += '<p class="sub" id="sub">%s</p>' % esc(b["sub"])
         js += "show('#sub', 1.0);\n"
@@ -215,7 +242,7 @@ def html_team(v, b, D):
     eb = b.get("eyebrow") or (("Built at " + v["event"]) if v.get("event") else "The team")
     body = GLOWS + '<div class="stack"><p class="eb" id="eb"><span>%s</span></p>' % esc(eb)
     body += '<p class="ti" id="ti" style="font-size:%dpx">%s</p>' % (title_size(v["project"]), words("*%s*" % v["project"]))
-    js = GLOW_JS % {"D": D} + "show('#eb', 0.1); rise('#ti .w', 0.3, 0.08);\n"
+    js = GLOW_JS % {"D": D} + "show('#eb', 0); rise('#ti .w', 0.12, 0.08);\n"
     if v.get("one_liner"):
         body += '<p class="sub" id="sub">%s</p>' % esc(v["one_liner"])
         js += "show('#sub', 0.9);\n"
@@ -248,7 +275,7 @@ def html_clip(d, b, D, work):
         cls = "clip panel"
         body += GLOWS
         js += GLOW_JS % {"D": D}
-        js += "tl.fromTo('#v', { scale: 0.9, y: 44 }, { scale: 1, y: 0, duration: 0.5, ease: O }, 0); tl.fromTo('#v', { opacity: 0 }, { opacity: 1, duration: 0.07, ease: 'none' }, 0);\n"
+        js += "tl.fromTo('#v', { scale: 0.9, y: 44 }, { scale: 1, y: 0, duration: 0.5, ease: O }, 0);\n"
         cap_top = py + ph + (H - py - ph - 60 - (70 if np_ else 0)) // 2 - 6
         if kick:
             body += '<p class="kick" id="kick" style="top:%dpx"><span class="g">%s</span></p>' % (py - 62, esc(kick))
@@ -351,6 +378,9 @@ def cmd_build(a):
     if not a.no_music and (not mp or not os.path.exists(mp)):
         sys.exit("No music. Ask the user for a track and set \"music\" in video.json "
                  "(or pass --no-music for a silent working cut).")
+    left = [b["id"] for b in v["beats"] if any("REPLACE:" in str(b.get(k, "")) for k in ("text", "sub", "caption", "eyebrow", "kicker"))]
+    if left:
+        sys.exit("These beats still carry template text (REPLACE: ...): %s. Rewrite them in video.json first." % ", ".join(left))
     seg = os.path.join(d, "seg"); os.makedirs(seg, exist_ok=True)
     os.makedirs(os.path.join(d, "out"), exist_ok=True)
     parts = [os.path.join(ASSETS, "intro.mp4")]
@@ -462,32 +492,48 @@ def cmd_webrec(a):
         os.makedirs(deps, exist_ok=True)
         print("installing puppeteer-core (one time)...", flush=True)
         run([NPM, "install", "--prefix", deps, "--no-audit", "--no-fund", "puppeteer-core@24"])
-    os.makedirs(os.path.join(a.dir, "rec"), exist_ok=True)
     out = os.path.join(a.dir, "rec", a.name + ".mp4")
-    steps = a.steps if os.path.isabs(a.steps) else os.path.join(a.dir, a.steps)
+    steps = next((p for p in (a.steps, os.path.join(a.dir, a.steps)) if os.path.isfile(p)), None)
+    if not steps:
+        sys.exit("Steps file not found: %s (looked in the current folder and in %s)" % (a.steps, a.dir))
+    os.makedirs(os.path.join(a.dir, "rec"), exist_ok=True)
     w, h = (a.size or "1600x900").split("x")
     env = dict(os.environ)
+    if a.scheme:
+        env["HV_SCHEME"] = a.scheme
     if not env.get("CHROME_PATH"):
         subprocess.run([NPX, "--yes", HF, "browser", "ensure"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         r = subprocess.run([NPX, "--yes", HF, "browser", "path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         cand = [l.strip() for l in r.stdout.splitlines() if os.path.isfile(l.strip())]
         if cand:
             env["CHROME_PATH"] = cand[-1]
-    print(run(["node", os.path.join(HERE, "record_web.mjs"), deps, a.url, steps, os.path.abspath(out), w, h], env=env).strip())
+    res = run(["node", os.path.join(HERE, "record_web.mjs"), deps, a.url, os.path.abspath(steps), os.path.abspath(out), w, h], env=env).strip()
+    print(res)
+    du, w, h = probe(out)
+    print("%.2f s, %dx%d; mark times are seconds into this file." % (du, w, h))
     print("Next: hv.py frames %s" % out)
 
 
 def cmd_frames(a):
     du, w, h = probe(a.video)
-    step = a.step or max(0.5, round(du / 24, 1))
-    n = int(du / step) + 1
+    t0 = max(0.0, getattr(a, "start", None) or 0.0)
+    t1 = min(du, getattr(a, "end", None) or du)
+    step = a.step or max(0.25, round((t1 - t0) / 24, 2))
+    times = []
+    t = t0
+    while t < t1 - 0.02:
+        times.append(round(t, 2)); t += step
     cols = 4
-    rows = math.ceil(n / cols)
+    rows = math.ceil(len(times) / cols)
     out = os.path.splitext(a.video)[0] + "_sheet.jpg"
-    run(["ffmpeg", "-y", "-i", a.video, "-vf", "fps=1/%s,scale=640:-2,tile=%dx%d:padding=6:color=white" % (step, cols, rows),
-         "-frames:v", "1", "-q:v", "3", out])
-    print("%s\n%dx%d source, %.1f s. Tiles read left to right, top to bottom, one every %s s (tile k = %s*k s), %d columns.\n"
-          "Tile width 640 px = %d source px, so source x = tile x * %.3f." % (out, w, h, du, step, step, cols, w, w / 640))
+    tmp = out + ".tiles"
+    shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+    for i, t in enumerate(times):
+        run(["ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % t, "-i", a.video, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", os.path.join(tmp, "%04d.jpg" % i)])
+    run(["ffmpeg", "-y", "-v", "error", "-framerate", "1", "-i", os.path.join(tmp, "%04d.jpg"), "-vf", "tile=%dx%d:padding=6:color=white" % (cols, rows), "-frames:v", "1", "-q:v", "3", out])
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("%s\n%dx%d source, %.1f s. %d tiles, left to right, top to bottom, %d columns: tile k (from 0) is the frame at %s + %s*k s.\n"
+          "Tile width 640 px = %d source px, so source x = tile x * %.3f." % (out, w, h, du, len(times), cols, t0, step, w, w / 640))
 
 
 def cmd_clip(a):
@@ -615,6 +661,9 @@ def cmd_storyboard(a):
     out = os.path.join(d, "storyboard.html")
     open(out, "w", encoding="utf8").write(page_)
     print("%s  (%.1f s total)" % (out, total))
+    todo = [b["id"] for b in v["beats"] if b["kind"] == "clip" and not os.path.exists(os.path.join(d, b["src"]))]
+    if todo:
+        print("  not recorded yet, counted at their planned \"dur\" (6 s when unset): " + ", ".join(todo))
     for bid, t0, du in rows:
         print("  %-10s %s  %4.1f s" % (bid, mmss(t0), du))
 
@@ -622,12 +671,13 @@ def cmd_storyboard(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("doctor"); p.set_defaults(f=cmd_doctor)
     p = sp.add_parser("init"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--team"); p.add_argument("--line"); p.add_argument("--event"); p.add_argument("--force", action="store_true"); p.set_defaults(f=cmd_init)
     p = sp.add_parser("storyboard"); p.add_argument("dir"); p.set_defaults(f=cmd_storyboard)
     p = sp.add_parser("record"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--seconds", type=int, default=12)
     p.add_argument("--url"); p.add_argument("--region", help="x,y,w,h in screen points"); p.add_argument("--app", help="macOS: record this app's front window, e.g. Safari, Firefox, Simulator"); p.add_argument("--back", help="app to bring to front afterwards, e.g. Claude"); p.set_defaults(f=cmd_record)
-    p = sp.add_parser("webrec"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--url", required=True); p.add_argument("--steps", required=True); p.add_argument("--size"); p.set_defaults(f=cmd_webrec)
-    p = sp.add_parser("frames"); p.add_argument("video"); p.add_argument("--step", type=float); p.set_defaults(f=cmd_frames)
+    p = sp.add_parser("webrec"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--url", required=True); p.add_argument("--steps", required=True); p.add_argument("--size"); p.add_argument("--scheme", choices=["dark", "light"], help="prefers-color-scheme the page sees"); p.set_defaults(f=cmd_webrec)
+    p = sp.add_parser("frames"); p.add_argument("video"); p.add_argument("--step", type=float); p.add_argument("--from", dest="start", type=float); p.add_argument("--to", dest="end", type=float); p.set_defaults(f=cmd_frames)
     p = sp.add_parser("clip"); p.add_argument("dir"); p.add_argument("--src", required=True); p.add_argument("--name", required=True); p.add_argument("--ss", type=float, default=0)
     p.add_argument("--to", type=float); p.add_argument("--crop"); p.add_argument("--speed", type=float, default=1); p.set_defaults(f=cmd_clip)
     p = sp.add_parser("build"); p.add_argument("dir"); p.add_argument("--only"); p.add_argument("--draft", action="store_true"); p.add_argument("--no-music", action="store_true"); p.set_defaults(f=cmd_build)

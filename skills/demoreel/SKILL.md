@@ -12,8 +12,19 @@ One minute, 1920x1080, 30 fps, captions and music, no voiceover:
 Everything runs through one script. `HV` below means `python3 <this skill>/scripts/hv.py`.
 The work folder is `pangeai-video/` inside the user's project; `video.json` in it is the whole film.
 
-Needs: `ffmpeg`, `node`/`npx` (HyperFrames 0.9.7 is fetched by npx) and Python 3. No browser has to be
-installed: web recording uses the headless browser HyperFrames downloads for itself.
+Needs: `ffmpeg`, `node`/`npx` (HyperFrames 0.9.7 is fetched by npx) and Python 3 (`python` on Windows). No
+browser has to be installed: web recording uses the headless browser HyperFrames downloads for itself.
+
+## 0. Check the machine
+
+```bash
+HV doctor
+```
+
+It checks ffmpeg, Node and Python and says how to install what is missing. Tell the user before the first
+recording or build that it downloads about 500 MB into their home folder (`~/.npm`, `~/.cache/hyperframes`,
+`~/.cache/demoreel`) and needs a network connection; everything else stays inside the project's
+`pangeai-video/` folder.
 
 ## 1. Ask once, then find the rest yourself
 
@@ -35,7 +46,10 @@ start the app the way the README says, look at it. Work on the cut with `--no-mu
 HV init pangeai-video --name "Project" --team "Ann, Bo" --line "What it does" --event "Hackathon name"
 ```
 
-Rewrite the `beats` in `video.json` for this project (schema: `references/video-json.md`), then:
+`--event` is optional; without it the team card is headed "The team" instead of "Built at ...".
+
+Rewrite the `beats` in `video.json` for this project (schema: `references/video-json.md`). The template
+lines start with `REPLACE:` and `build` refuses to run while any are left. Then:
 
 ```bash
 HV storyboard pangeai-video
@@ -54,7 +68,11 @@ Writing the beats:
   per line, otherwise nothing stands out.
 - Claim only what the project really does. No invented numbers, customers or speed promises.
 - Text in the video is English unless the user asks otherwise.
-- `storyboard` and `build` print the total; land between 55 and 62 s by changing `dur` or clip lengths.
+- Lines wrap balanced on their own, so a title never leaves one orphan word; still keep titles under about
+  50 characters and the one-liner under about 70.
+- `storyboard` and `build` print the total; land between 55 and 62 s. Before anything is recorded, a clip
+  counts at its planned `dur` (6 s when unset), so give every clip a `dur` while planning; once the clip
+  exists its real length is used.
 
 ## 3. Record the product for real
 
@@ -70,8 +88,10 @@ HV webrec pangeai-video --name demo1 --url http://localhost:5173/ --steps rec/de
 ```
 
 The steps file drives the page; the script draws a pointer so every change on screen has a visible cause.
-Details and step types: `references/recording.md`. Use `{"focus": "css"}` on the component you care about;
-the result prints a ready `--crop` value for it.
+Details and step types: `references/recording.md`. Use `{"focus": "css", "pad": 40, "aspect": "16:9"}` on
+the smallest element that contains the action; the result prints a ready `--crop` value for it. A page
+that should be recorded in its dark theme takes `--scheme dark`; steps before `{"start": true}` set the
+page up without being recorded.
 
 **Route B, for everything else: plain screen recording.** Desktop apps, mobile simulators, a terminal, a
 site that needs the user's own login in whatever browser they use:
@@ -145,7 +165,7 @@ These are fixed by the script; keep to them in custom beats too.
 - UI enters once (a short rise), settles flat and sharp, then plays untouched. No tilt, no blur on UI.
 - No hexagons as decoration, no shapes drawn over footage, no visible 3D renders.
 - Lower thirds (`nameplate`) carry a name and a real job title or role.
-- No client names or client data, no photos or likeness of real people without their consent.
+- No real customer names or data, no photos or likeness of real people without their consent.
 - "PangeAI" is one word with a capital P and AI.
 
 ## Files

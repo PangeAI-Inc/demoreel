@@ -55,6 +55,7 @@ Everything runs through `skills/demoreel/scripts/hv.py`; the film is described b
 
 | Step | Command | Result |
 |---|---|---|
+| Preflight | `hv.py doctor` | whether ffmpeg, Node and Python are ready |
 | Start | `hv.py init` | `video.json` with the default one-minute structure |
 | Plan | `hv.py storyboard` | `storyboard.html` |
 | Record | `hv.py webrec` (web app, headless) or `hv.py record` (screen, window or region of any app) | `rec/*` |

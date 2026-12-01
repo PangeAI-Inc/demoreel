@@ -28,6 +28,7 @@ fs.rmSync(frames, { recursive: true, force: true }); fs.mkdirSync(frames, { recu
 const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--hide-scrollbars', '--force-device-scale-factor=2'] });
 const page = await browser.newPage();
 await page.setViewport({ width: W, height: H, deviceScaleFactor: 2 });
+if (process.env.HV_SCHEME) await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: process.env.HV_SCHEME }]);
 await page.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
 
 await page.evaluate(() => {
@@ -50,8 +51,10 @@ cdp.on('Page.screencastFrame', async (f) => {
   meta.push({ name, t: f.metadata.timestamp });
   try { await cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }); } catch {}
 });
-await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 96, everyNthFrame: 1 });
-const t0 = Date.now() / 1000;
+const lateStart = steps.some((s) => s.start);
+let t0 = Date.now() / 1000, recording = false;
+async function startRec() { recording = true; await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 96, everyNthFrame: 1 }); t0 = Date.now() / 1000; }
+if (!lateStart) await startRec();
 const marks = [], crops = {};
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 let pos = [W * 0.72, H * 0.86];
@@ -63,9 +66,12 @@ async function point(T) {
     let el;
     if (T.startsWith('text=')) {
       const want = T.slice(5).trim().toLowerCase();
-      const all = [...document.querySelectorAll('button,a,[role=button],[role=tab],label,input,summary,h1,h2,h3,p,span,div')];
-      el = all.filter((e) => e.offsetParent !== null && (e.innerText || e.value || '').trim().toLowerCase() === want).pop()
-        || all.filter((e) => e.offsetParent !== null && (e.innerText || '').trim().toLowerCase().includes(want)).pop();
+      const txt = (e) => (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().toLowerCase();
+      const vis = (q) => [...document.querySelectorAll(q)].filter((e) => e.offsetParent !== null);
+      const act = vis('button,a,[role=button],[role=tab],[role=menuitem],[role=option],label,summary,input,select');
+      const any = vis('h1,h2,h3,h4,p,li,td,th,span,div');
+      el = act.find((e) => txt(e) === want) || act.find((e) => txt(e).includes(want))
+        || any.filter((e) => txt(e) === want).pop() || any.filter((e) => txt(e).includes(want)).pop();
     } else el = document.querySelector(T);
     if (!el) return null;
     let r = el.getBoundingClientRect();
@@ -99,13 +105,25 @@ for (const s of steps) {
     else if (s.focus) {
       const r = await page.evaluate((q) => { const e = document.querySelector(q); if (!e) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' }); const b = e.getBoundingClientRect(); return [b.width, b.height, b.left, b.top]; }, s.focus);
       if (!r) throw new Error('focus target not found: ' + s.focus);
+      const pad = s.pad || 0;
+      r[0] += 2 * pad; r[1] += 2 * pad; r[2] -= pad; r[3] -= pad;
+      if (s.aspect) {
+        const [aw, ah] = String(s.aspect).split(':').map(Number), want = aw / ah;
+        if (r[0] / r[1] > want) { const nh = Math.min(H, r[0] / want); r[3] -= (nh - r[1]) / 2; r[1] = nh; }
+        else { const nw = Math.min(W, r[1] * want); r[2] -= (nw - r[0]) / 2; r[0] = nw; }
+      }
+      r[0] = Math.min(r[0], W); r[1] = Math.min(r[1], H);
+      r[2] = Math.min(Math.max(0, r[2]), W - r[0]); r[3] = Math.min(Math.max(0, r[3]), H - r[1]);
       const ev = (v) => Math.floor(v * 2 / 2) * 2;
       crops[s.focus] = `${ev(r[0])}:${ev(r[1])}:${ev(Math.max(0, r[2]))}:${ev(Math.max(0, r[3]))}`;
     }
+    else if (s.eval) await page.evaluate(s.eval);
+    else if (s.start) { if (!recording) await startRec(); }
     else if (s.mark) marks.push({ mark: s.mark, t: +(Date.now() / 1000 - t0).toFixed(2) });
   } catch (e) { console.error('step failed', JSON.stringify(s), e.message); }
 }
 await sleep(0.4);
+if (!recording) { console.error('nothing recorded: the step list never reached {"start": true}'); await browser.close(); process.exit(1); }
 await cdp.send('Page.stopScreencast');
 await browser.close();
 
@@ -123,4 +141,4 @@ const r = spawnSync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', lf, '-v
 if (r.status !== 0) { console.error(r.stderr.slice(-1500)); process.exit(1); }
 fs.rmSync(frames, { recursive: true, force: true });
 const shift = meta[0].t - t0;
-console.log(JSON.stringify({ out, frames: meta.length, seconds: +(meta[meta.length - 1].t - meta[0].t).toFixed(2), marks: marks.map((m) => ({ mark: m.mark, t: +(m.t - shift).toFixed(2) })), crops }));
+console.log(JSON.stringify({ out, marks: marks.map((m) => ({ mark: m.mark, t: Math.max(0, +(m.t - shift).toFixed(2)) })), crops }));
