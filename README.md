@@ -44,6 +44,10 @@ Or inside a Claude Code session: `/plugin marketplace add PangeAI-Inc/demoreel`,
 headless browser, which the web recorder reuses. `puppeteer-core` is fetched on first use into
 `~/.cache/demoreel`.
 
+The first run needs a network connection and downloads about 500 MB (HyperFrames, its browser and
+`puppeteer-core`); on a clean machine the first recording and render took under a minute. Later runs work
+from the caches.
+
 ## How it works
 
 Everything runs through `skills/demoreel/scripts/hv.py`; the film is described by one

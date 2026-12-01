@@ -38,13 +38,15 @@ characters; longer lines get small. `*...*` marks the gradient emphasis.
  "frame": "panel", "sketch": "what the recording shows (storyboard only)"}
 ```
 
-- Duration is the clip's own length unless `dur` is set (shorter than the clip cuts it).
+- Duration is the clip's own length unless `dur` is set (shorter than the clip cuts it; a longer `dur` is
+  ignored with a note, because the picture would freeze on the last frame).
 - `frame: "panel"` (default): the recording sits in a rounded panel on the dark ground, sized to fit, with
   the kicker above and the caption below. Any aspect ratio works; very wide strips leave empty space, so
   crop closer to 16:9 when you can.
 - `frame: "full"`: the recording covers the frame (use for camera footage or true 16:9 full-screen UI);
   caption sits over a bottom gradient. Without caption and nameplate it bypasses HyperFrames.
-- `nameplate` is a lower third, bottom left, shown for about four seconds.
+- `nameplate` in a panel is one centred line, "Name · Role", under the caption. On a `full` frame it is a
+  lower third, bottom left, shown for about four seconds; with a caption as well it moves to the top left.
 
 ### team
 

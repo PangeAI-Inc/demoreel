@@ -110,12 +110,13 @@ await cdp.send('Page.stopScreencast');
 await browser.close();
 
 if (meta.length < 2) { console.error('no frames captured'); process.exit(1); }
+const q = (p) => p.replace(/'/g, "'\\''");
 let list = '';
 for (let i = 0; i < meta.length; i++) {
   const d = i + 1 < meta.length ? Math.max(0.001, meta[i + 1].t - meta[i].t) : 0.3;
-  list += `file '${path.join(frames, meta[i].name)}'\nduration ${d.toFixed(4)}\n`;
+  list += `file '${q(path.join(frames, meta[i].name))}'\nduration ${d.toFixed(4)}\n`;
 }
-list += `file '${path.join(frames, meta[meta.length - 1].name)}'\n`;
+list += `file '${q(path.join(frames, meta[meta.length - 1].name))}'\n`;
 const lf = path.join(frames, 'list.txt');
 fs.writeFileSync(lf, list);
 const r = spawnSync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', lf, '-vf', 'fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-c:v', 'libx264', '-crf', '12', '-preset', 'medium', out], { encoding: 'utf8' });

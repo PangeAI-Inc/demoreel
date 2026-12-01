@@ -23,6 +23,9 @@ HF = "hyperframes@0.9.7"
 W, H, FPS = 1920, 1080, 30
 INTRO_D, OUTRO_D = 3.0, 5.0
 G0, G1 = "#37E1FB", "#ACC893"
+WARNED = set()
+NPX = shutil.which("npx") or "npx"
+NPM = shutil.which("npm") or "npm"
 
 
 def run(cmd, **kw):
@@ -91,14 +94,18 @@ def cmd_init(a):
 
 
 def beat_dur(d, b):
-    if b.get("dur"):
-        return float(b["dur"])
     if b["kind"] == "clip":
         p = os.path.join(d, b["src"])
-        if os.path.exists(p):
-            return round(probe(p)[0] - 0.05, 2)
-        return 8.0
-    return 4.0
+        if not os.path.exists(p):
+            return float(b.get("dur") or 8.0)
+        own = round(probe(p)[0] - 0.05, 2)
+        if b.get("dur") and float(b["dur"]) > own:
+            if b["id"] not in WARNED:
+                WARNED.add(b["id"])
+                print("  note: beat %s asks for %s s but its clip is %.2f s; using the clip length" % (b["id"], b["dur"], own))
+            return own
+        return float(b.get("dur") or own)
+    return float(b.get("dur") or 4.0)
 
 
 def timeline(d, v):
@@ -137,6 +144,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#0A0B0B}
 .kick{position:absolute;left:0;width:1920px;text-align:center;font-size:28px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;opacity:0}
 .panel{position:absolute;border-radius:26px;overflow:hidden;box-shadow:0 50px 140px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.10);object-fit:cover;background:#111}
 .np{position:absolute;left:110px;bottom:104px;opacity:0;text-shadow:0 2px 24px rgba(0,0,0,.5)}
+.npl{position:absolute;left:160px;width:1600px;text-align:center;font-size:34px;font-weight:500;opacity:0}
 .np .n{font-size:46px;font-weight:600;letter-spacing:-.01em}.np .r{font-size:30px;font-weight:400;margin-top:6px}
 .names{width:1600px;text-align:center;font-size:48px;font-weight:500;line-height:1.5}
 .names span{display:inline-block;margin:0 26px;opacity:0}
@@ -220,18 +228,18 @@ def html_team(v, b, D):
 def html_clip(d, b, D, work):
     src = os.path.join(d, b["src"])
     _, cw, ch = probe(src)
-    shutil.copy(src, os.path.join(work, "assets", "clip.mp4"))
+    shutil.copy2(src, os.path.join(work, "assets", "clip.mp4"))
     cap, kick, np_ = b.get("caption"), b.get("kicker"), b.get("nameplate")
     full = b.get("frame") == "full"
     body, js = "", ""
     if full:
         st = "left:0;top:0;width:1920px;height:1080px;object-fit:cover"
         cls = "clip"
-        body += '<div class="full" style="background:linear-gradient(180deg,rgba(8,12,12,0) 55%,rgba(8,12,12,.62))"></div>'
+        body += '<div class="full" style="background:linear-gradient(180deg,rgba(8,12,12,0) 48%,rgba(8,12,12,.55) 72%,rgba(8,12,12,.92))"></div>'
         cap_top = 930
     else:
         top_pad = 110 if kick else 60
-        bot_pad = 190 if cap else 60
+        bot_pad = (190 if cap else 60) + (70 if np_ else 0)
         bw, bh = 1700, H - top_pad - bot_pad
         s = min(bw / cw, bh / ch)
         pw, ph = int(cw * s) // 2 * 2, int(ch * s) // 2 * 2
@@ -241,7 +249,7 @@ def html_clip(d, b, D, work):
         body += GLOWS
         js += GLOW_JS % {"D": D}
         js += "tl.fromTo('#v', { scale: 0.9, y: 44 }, { scale: 1, y: 0, duration: 0.5, ease: O }, 0); tl.fromTo('#v', { opacity: 0 }, { opacity: 1, duration: 0.07, ease: 'none' }, 0);\n"
-        cap_top = py + ph + (H - py - ph - 60) // 2 - 6
+        cap_top = py + ph + (H - py - ph - 60 - (70 if np_ else 0)) // 2 - 6
         if kick:
             body += '<p class="kick" id="kick" style="top:%dpx"><span class="g">%s</span></p>' % (py - 62, esc(kick))
             js += "show('#kick', 0.05);\n"
@@ -249,8 +257,15 @@ def html_clip(d, b, D, work):
     if cap:
         body += '<p class="cap" id="cap" style="top:%dpx;text-shadow:0 2px 24px rgba(0,0,0,.5)">%s</p>' % (cap_top, words(cap).replace('class="w', 'style="opacity:1" class="w'))
         js += "show('#cap', 0.15);\n"
-    if np_:
-        body += '<div class="np" id="np"><p class="n">%s</p><p class="r">%s</p></div>' % (esc(np_.get("name", "")), esc(np_.get("role", "")))
+    if np_ and not full:
+        line = " · ".join(esc(x) for x in (np_.get("name"), np_.get("role")) if x)
+        body += '<p class="npl" id="np" style="top:%dpx">%s</p>' % ((cap_top + 86) if cap else cap_top, line)
+        js += "show('#np', 0.5);\n"
+    elif np_:
+        pos = ' style="bottom:auto;top:96px"' if cap else ""
+        if cap:
+            body += '<div class="full" style="background:linear-gradient(180deg,rgba(8,12,12,.8),rgba(8,12,12,0) 30%)"></div>'
+        body += '<div class="np" id="np"%s><p class="n">%s</p><p class="r">%s</p></div>' % (pos, esc(np_.get("name", "")), esc(np_.get("role", "")))
         js += "show('#np', 0.6); tl.to('#np', { opacity: 0, y: -10, duration: 0.3 }, %s);\n" % round(min(D - 0.5, 4.5), 2)
     return page(D, body, js, media=media)
 
@@ -260,7 +275,7 @@ def html_custom(d, b, D, work):
     ad = os.path.join(d, b.get("assets", "")) if b.get("assets") else None
     if ad and os.path.isdir(ad):
         for f in os.listdir(ad):
-            shutil.copy(os.path.join(ad, f), os.path.join(work, "assets", f))
+            shutil.copy2(os.path.join(ad, f), os.path.join(work, "assets", f))
     return page(D, rd("html"), rd("js"), css=rd("css"), media=rd("media"))
 
 
@@ -307,7 +322,7 @@ def render(html_s, work, out, png_frames=False, draft=False):
     open(os.path.join(work, "index.html"), "w", encoding="utf8").write(html_s)
     json.dump({"name": "hv", "private": True, "type": "module"}, open(os.path.join(work, "package.json"), "w"))
     json.dump({"paths": {"assets": "assets"}, "media": {"autoProxy": True}}, open(os.path.join(work, "hyperframes.json"), "w"))
-    cmd = ["npx", "--yes", HF, "render", "-o", os.path.abspath(out), "-f", str(FPS), "-q", "draft" if draft else "standard", "--quiet"]
+    cmd = [NPX, "--yes", HF, "render", "-o", os.path.abspath(out), "-f", str(FPS), "-q", "draft" if draft else "standard", "--quiet"]
     if png_frames:
         cmd += ["--video-frame-format", "png"]
     t = time.time()
@@ -349,7 +364,7 @@ def cmd_build(a):
             continue
         k = b["kind"]
         if k == "clip" and not os.path.exists(os.path.join(d, b["src"])):
-            sys.exit("Clip %s is missing for beat %s. Record it (hv.py record + hv.py clip) or change the beat." % (b["src"], b["id"]))
+            sys.exit("Clip %s is missing for beat %s. Record it (hv.py webrec or hv.py record, then hv.py clip) or change the beat." % (b["src"], b["id"]))
         if k == "clip" and b.get("frame") == "full" and not b.get("caption") and not b.get("nameplate"):
             run(["ffmpeg", "-y", "-i", os.path.join(d, b["src"]), "-t", str(D), "-an", "-vf",
                  "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,fps=%d,format=yuv420p" % (W, H, W, H, FPS),
@@ -446,15 +461,15 @@ def cmd_webrec(a):
     if not os.path.exists(os.path.join(deps, "node_modules", "puppeteer-core")):
         os.makedirs(deps, exist_ok=True)
         print("installing puppeteer-core (one time)...", flush=True)
-        run(["npm", "install", "--prefix", deps, "--no-audit", "--no-fund", "puppeteer-core@24"])
+        run([NPM, "install", "--prefix", deps, "--no-audit", "--no-fund", "puppeteer-core@24"])
     os.makedirs(os.path.join(a.dir, "rec"), exist_ok=True)
     out = os.path.join(a.dir, "rec", a.name + ".mp4")
     steps = a.steps if os.path.isabs(a.steps) else os.path.join(a.dir, a.steps)
     w, h = (a.size or "1600x900").split("x")
     env = dict(os.environ)
     if not env.get("CHROME_PATH"):
-        subprocess.run(["npx", "--yes", HF, "browser", "ensure"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        r = subprocess.run(["npx", "--yes", HF, "browser", "path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        subprocess.run([NPX, "--yes", HF, "browser", "ensure"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        r = subprocess.run([NPX, "--yes", HF, "browser", "path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         cand = [l.strip() for l in r.stdout.splitlines() if os.path.isfile(l.strip())]
         if cand:
             env["CHROME_PATH"] = cand[-1]
