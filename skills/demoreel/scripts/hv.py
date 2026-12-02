@@ -10,7 +10,8 @@
   hv.py clip <dir> --src rec/demo1.mov --name demo1 --ss 3 --to 9 [--crop w:h:x:y] [--speed 1]
   hv.py build <dir> [--only id] [--draft] [--no-music]
   hv.py sheet <dir>                 contact sheet of the latest cut
-  hv.py music <dir> [--style lift|pulse|breathe|groove|horizon]   score the cut with ElevenLabs (needs ELEVENLABS_API_KEY)
+  hv.py music                       list the royalty-free library and the score styles
+  hv.py music <dir> --track NAME    fetch a library track and set it; --score STYLE generates one with ElevenLabs
   hv.py brand                       re-render assets/intro.mp4 and outro.mp4
 
 Cutting is plain ffmpeg. HyperFrames renders only the graphic beats
@@ -22,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 ASSETS = os.path.join(SKILL, "assets")
 HF = "hyperframes@0.9.7"
-W, H, FPS = 1920, 1080, 30
+W, H, FPS = 1920, 1080, 60
 INTRO_D, OUTRO_D = 3.0, 5.0
 G0, G1 = "#37E1FB", "#ACC893"
 WARNED = set()
@@ -96,7 +97,7 @@ def cmd_init(a):
     team = [t.strip() for t in (a.team or "").split(",") if t.strip()]
     v = {
         "project": a.name, "team": team, "one_liner": a.line or "",
-        "event": a.event or "", "music": "", "music_start": 0,
+        "event": a.event or "", "music": "", "music_start": "auto",
         "beats": [
             {"id": "hook", "kind": "title", "dur": 4, "text": "REPLACE: the hook, a *feeling* or question"},
             {"id": "problem", "kind": "title", "dur": 5, "eyebrow": "The problem",
@@ -429,6 +430,11 @@ def cmd_build(a):
     maps = ["-map", "[v]"]
     if not a.no_music:
         ms = v.get("music_start") or 0
+        if ms == "auto":
+            lift = find_lift(mp)
+            t_first = next((t for (bid, t, du), b in zip(timeline(d, v)[0][1:], v["beats"]) if b["kind"] == "clip"), None)
+            ms = round(max(0.0, lift - t_first), 1) if (lift and t_first is not None) else 0
+            print("  music: lift found at %.1f s, first clip at %s s -> starting the track at %.1f s" % (lift, t_first, ms))
         cmd += ["-stream_loop", "-1", "-ss", str(ms), "-i", mp]
         det = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(ms), "-t", "%.2f" % total, "-i", mp, "-af", "volumedetect", "-vn", "-f", "null", "-"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
@@ -472,6 +478,41 @@ MUSIC_STYLES = {
 }
 
 
+MUSIC_FOLDER = "https://drive.google.com/drive/folders/1fNjpVAshPARBtsggm43HZbUT8vPjjaFt"
+MUSIC_FILE = "https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t"
+MUSIC_LIBRARY = [
+    ("a-different-life", "1iCKwMBs7ZzwO5v6jLyBDEDWGqFBUVFqs", "A Different Life", "Off Beat", "upbeat indie rock, guitars and piano", "instrumental"),
+    ("clearpath", "1soR_LrZPrmOQZEuenTv53gDmpyFzsEol", "Clearpath", "Nonak", "laid-back funk pop, clean and warm", "instrumental"),
+    ("when-in-france", "1qXqsCdMLlr6Pi4MqD0uxNk856g_trxch", "When In France", "Nonak", "stylish nu-disco funk, steady drive", "instrumental"),
+    ("nothing-can-stop-us", "1TQyixrvEntqMLly7sQhQI3DDbAgotnRu", "Nothing Can Stop Us", "Nonak", "nu-disco house, four-on-the-floor energy", "instrumental"),
+    ("visionary-connection", "1bJKykBlcP5nObVbdIJHilw_1m9rj87tC", "Visionary Connection", "Kike Gutz", "bright tropical house, late big drop", "instrumental"),
+    ("synergy-success", "16GipiPDJgYGVjU1KA-rG8je41S0N9Cky", "Synergy Success", "Kike Gutz", "optimistic pop, acoustic guitar and synths", "instrumental"),
+    ("growth-groove", "1EBZis3XJ4cX-wCioWTBnEdCGYNduLFbL", "Growth Groove", "Kike Gutz", "friendly indie pop, guitar and piano", "instrumental"),
+    ("winter-sports", "1o1g7XzC1BUBFLqo60RGk4F4fZzkjV0pD", "Winter Sports", "Nonak", "calm synth-pop, arpeggios, slow build", "instrumental"),
+    ("boyboy", "1mr5JdWWMqQh6bApuPVrM3dZUqLdxVmKP", "Boyboy", "Off Beat", "modern future bass, sleek and punchy", "wordless vocal chops"),
+    ("you-were-right", "1yX-efMwwVYz-HAOwY6WsIT2ZJt3B-Fp5", "You Were Right", "Off Beat", "future bass, ambient intro into a heavy drop", "wordless vocal chops"),
+]
+
+
+def find_lift(path, limit=45):
+    """Second where the track opens up (largest sustained jump in level), or 0 when it is steady."""
+    import struct
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-t", str(limit + 6), "-i", path, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                         stdout=subprocess.PIPE).stdout
+    n = len(raw) // 2
+    if n < 8000 * 12:
+        return 0.0
+    smp = struct.unpack("<%dh" % n, raw[:n * 2])
+    w = 4000
+    db = [20 * math.log10(max(math.sqrt(sum(x * x for x in smp[i:i + w]) / w), 1) / 32768) for i in range(0, n - w + 1, w)]
+    best, jump = 0, 0.0
+    for i in range(6, len(db) - 6):
+        j = sum(db[i:i + 6]) / 6 - sum(db[i - 6:i]) / 6
+        if j > jump:
+            best, jump = i, j
+    return best * 0.5 if jump >= 4 else 0.0
+
+
 def music_plan(d, v, style):
     """Sections follow the cut: quiet under the titles, a lift on the first clip, a change halfway, a resolve on the team card."""
     rows, total = timeline(d, v)
@@ -503,7 +544,39 @@ def music_plan(d, v, style):
 
 
 def cmd_music(a):
+    if not a.dir or not (a.track or a.score):
+        print("PangeAI music library (%s):\n" % MUSIC_FOLDER)
+        for name, _, title, artist, mood, voc in MUSIC_LIBRARY:
+            print("  %-22s %-22s %-10s %-44s %s" % (name, title, artist, mood, voc))
+        print("\n  hv.py music <dir> --track <name>\n\nOr a score generated to this cut with ElevenLabs (needs ELEVENLABS_API_KEY):\n")
+        print("  hv.py music <dir> --score " + " | ".join(MUSIC_STYLES))
+        return
     d, v = a.dir, load(a.dir)
+    if a.track:
+        hit = next((t for t in MUSIC_LIBRARY if t[0] == a.track), None)
+        if not hit:
+            sys.exit("Unknown track. Choose one of: " + ", ".join(t[0] for t in MUSIC_LIBRARY))
+        import urllib.request
+        os.makedirs(os.path.join(d, "music"), exist_ok=True)
+        rel = os.path.join("music", hit[0] + ".mp3")
+        dst = os.path.join(d, rel)
+        if not os.path.exists(dst):
+            data = b""
+            try:
+                req = urllib.request.Request(MUSIC_FILE % hit[1], headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    data = r.read()
+            except Exception:
+                pass
+            if len(data) < 500000 or data[:1] == b"<":
+                sys.exit("Could not fetch %s: the library folder is not open to this machine. Open %s in a browser, "
+                         "download %s.mp3 and save it as %s, then run this again." % (hit[2], MUSIC_FOLDER, hit[0], dst))
+            open(dst, "wb").write(data)
+        v["music"], v["music_start"] = rel, "auto"
+        json.dump(v, open(os.path.join(d, "video.json"), "w", encoding="utf8"), indent=2, ensure_ascii=False)
+        print("%s by %s (%s) -> %s, set as \"music\" in video.json (music_start: auto)." % (hit[2], hit[3], hit[5], dst))
+        return
+    a.style = a.score
     if a.style not in MUSIC_STYLES:
         sys.exit("Unknown style. Choose one of: " + ", ".join(MUSIC_STYLES))
     chunks, total = music_plan(d, v, a.style)
@@ -590,6 +663,8 @@ def cmd_webrec(a):
     env = dict(os.environ)
     if a.scheme:
         env["HV_SCHEME"] = a.scheme
+    if a.realtime:
+        env["HV_REALTIME"] = "1"
     if not env.get("CHROME_PATH"):
         subprocess.run([NPX, "--yes", HF, "browser", "ensure"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         r = subprocess.run([NPX, "--yes", HF, "browser", "path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -765,13 +840,13 @@ def main():
     p = sp.add_parser("storyboard"); p.add_argument("dir"); p.set_defaults(f=cmd_storyboard)
     p = sp.add_parser("record"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--seconds", type=int, default=12)
     p.add_argument("--url"); p.add_argument("--region", help="x,y,w,h in screen points"); p.add_argument("--app", help="macOS: record this app's front window, e.g. Safari, Firefox, Simulator"); p.add_argument("--back", help="app to bring to front afterwards, e.g. Claude"); p.set_defaults(f=cmd_record)
-    p = sp.add_parser("webrec"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--url", required=True); p.add_argument("--steps", required=True); p.add_argument("--size"); p.add_argument("--scheme", choices=["dark", "light"], help="prefers-color-scheme the page sees"); p.set_defaults(f=cmd_webrec)
+    p = sp.add_parser("webrec"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--url", required=True); p.add_argument("--steps", required=True); p.add_argument("--size"); p.add_argument("--scheme", choices=["dark", "light"], help="prefers-color-scheme the page sees"); p.add_argument("--realtime", action="store_true", help="record in real time instead of frame by frame (for apps that stream from a live server)"); p.set_defaults(f=cmd_webrec)
     p = sp.add_parser("frames"); p.add_argument("video"); p.add_argument("--step", type=float); p.add_argument("--from", dest="start", type=float); p.add_argument("--to", dest="end", type=float); p.set_defaults(f=cmd_frames)
     p = sp.add_parser("clip"); p.add_argument("dir"); p.add_argument("--src", required=True); p.add_argument("--name", required=True); p.add_argument("--ss", type=float, default=0)
     p.add_argument("--to", type=float); p.add_argument("--crop"); p.add_argument("--speed", type=float, default=1); p.set_defaults(f=cmd_clip)
     p = sp.add_parser("build"); p.add_argument("dir"); p.add_argument("--only"); p.add_argument("--draft", action="store_true"); p.add_argument("--no-music", action="store_true"); p.set_defaults(f=cmd_build)
     p = sp.add_parser("sheet"); p.add_argument("dir"); p.add_argument("--step", type=float); p.set_defaults(f=cmd_sheet)
-    p = sp.add_parser("music"); p.add_argument("dir"); p.add_argument("--style", default="lift"); p.add_argument("--plan-only", action="store_true"); p.set_defaults(f=cmd_music)
+    p = sp.add_parser("music"); p.add_argument("dir", nargs="?"); p.add_argument("--track"); p.add_argument("--score"); p.add_argument("--plan-only", action="store_true"); p.set_defaults(f=cmd_music)
     p = sp.add_parser("brand"); p.set_defaults(f=cmd_brand)
     a = ap.parse_args(); a.f(a)
 

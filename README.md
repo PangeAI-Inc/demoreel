@@ -9,17 +9,18 @@ Read time: 3 minutes.
 
 ## What you get
 
-- **One 60-second MP4**, 1920x1080, 30 fps, captions and music, no voiceover.
+- **One 60-second MP4**, 1920x1080, 60 fps, captions and music, no voiceover.
 - **A fixed structure**: intro (3 s), hook, problem, project name, three to six clips of the product in action,
   result, team, outro (5 s).
-- **Real recordings.** A web app is driven and recorded in a headless browser; anything else (desktop or
+- **Real recordings.** A web app is driven and recorded frame by frame in a headless browser, so motion is
+  smooth on any machine; anything else (desktop or
   mobile app, terminal, any browser you are signed in to) is captured with a plain screen recording. Then the
   clean seconds are cut out. No mock-ups, no fake camera moves over screenshots.
 - **A storyboard first.** A low-fi hand-drawn `storyboard.html` with timings, so you agree on the beats before
   anything is recorded.
-- **Music written to the cut.** With an ElevenLabs API key, `hv.py music` generates a score whose sections
-  follow your film: quiet under the titles, a drop on the first product clip, a variation halfway, a resolve
-  on the team card. Five styles. Or supply one track of your own, 60 seconds or longer.
+- **Music.** Pick one of ten tracks from the PangeAI library (eight instrumental, two with wordless vocal
+  chops), have a score generated to your cut with ElevenLabs (your own API key), or supply your own track.
+  The track's lift is lined up with the first product clip automatically.
 
 **What it asks you for:** project name and team, one sentence about what it does, where it runs (URL or repo),
 and which music to use. Everything else it finds in the project.
@@ -63,7 +64,7 @@ Everything runs through `skills/demoreel/scripts/hv.py`; the film is described b
 | Record | `hv.py webrec` (web app, headless) or `hv.py record` (screen, window or region of any app) | `rec/*` |
 | Cut | `hv.py frames`, `hv.py clip` | `clips/*.mp4` |
 | Build | `hv.py build` | `out/<project>_vN.mp4` |
-| Music | `hv.py music` | a score generated to the cut's timings (needs `ELEVENLABS_API_KEY`) |
+| Music | `hv.py music` | a royalty-free library track, or a score generated to the cut |
 | Check | `hv.py sheet` | a contact sheet of the cut |
 
 ffmpeg does the cutting. HyperFrames renders only the graphics (titles, the recording in its panel with
@@ -73,8 +74,9 @@ captions, team card, intro, outro), one small cached composition per beat.
 
 The code is MIT. The PangeAI logo and the intro and outro videos are not covered by MIT; see `LICENSE`
 for their terms. The Onest font is under the SIL Open Font License (`skills/demoreel/assets/fonts/LICENSE.txt`).
-The plugin bundles no music: the ElevenLabs Music Terms do not allow a collection of generated tracks to be
-handed to third parties, so each user generates the score for their own film on their own account.
+The plugin bundles no music. Library tracks are downloaded from PangeAI's music folder when you pick one;
+they are licensed to PangeAI for use in videos made with this plugin and are not to be shared or reused as
+audio files on their own. Scores are generated on your own ElevenLabs account under their Music Terms.
 
 ## Known gaps
 

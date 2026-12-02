@@ -5,7 +5,7 @@ description: Turn a hackathon project into a 60-second PangeAI-style video - Pan
 
 # demoreel
 
-One minute, 1920x1080, 30 fps, captions and music, no voiceover:
+One minute, 1920x1080, 60 fps, captions and music, no voiceover:
 
 `PangeAI intro (3 s) -> hook -> problem -> project name -> the product in action (real recordings) -> result -> team -> "Created with PangeAI" (5 s)`
 
@@ -34,31 +34,33 @@ Send one short message asking for:
 2. one sentence: what it does and for whom
 3. where it runs: a URL (localhost is fine) or the repo
 4. any footage or images of their own (optional)
-5. **music: a score generated for this film, or one track of their own** (60 s or longer, one they have
-   the right to use)
+5. **music: a track from the library, a score generated for this film, or one track of their own**
 
 Everything except the music choice you can recover from the project: read the README and the code, start
 the app the way the README says, look at it.
 
-**Music.** The default is a score written to the cut:
+**Music.** Three ways, offered in this order; the user picks, you never pick silently:
 
 ```bash
-HV music pangeai-video --style lift     # lift | pulse | breathe | groove | horizon
+HV music                                   # list the library and the score styles
+HV music pangeai-video --track clearpath   # a track from the PangeAI library
+HV music pangeai-video --score lift        # score generated to this cut with ElevenLabs
 ```
 
-It reads the timings from `video.json` and asks ElevenLabs Music for five sections that follow the film:
-quiet under the titles, a drop on the first product clip, a real variation halfway through the clips, a
-resolve on the team card and a final chord under the outro. That is what keeps it from sounding like one
-loop. The track lands in `pangeai-video/music/` and is set in `video.json`. Run it once the clips are cut
-and the length is settled, and again if the first clip moves. `--plan-only` prints the plan without
-generating.
+- **Library** (default): ten tracks picked by PangeAI for product demos, eight instrumental and two with
+  wordless vocal chops; none has sung lyrics, so nothing fights the captions. The list shows which is
+  which. The chosen file is downloaded from PangeAI's music folder into `pangeai-video/music/`. If the
+  download is refused, the folder is not open to this machine: the message gives the folder link and the
+  path to save the file to by hand.
+- **Score** (needs `ELEVENLABS_API_KEY`, uses the user's own ElevenLabs music minutes, so get a yes first):
+  five sections written to the film's timings, quiet under the titles, a drop on the first product clip,
+  a variation halfway through the clips, a resolve on the team card, a final chord under the outro.
+  Styles: lift, pulse, breathe, groove, horizon. Generate it once the clips are cut; again if the first
+  clip moves.
+- **Their own track**: set `"music"` to the file, 60 s or longer. Do not suggest named commercial songs.
 
-- It needs `ELEVENLABS_API_KEY` in the environment and uses the user's own ElevenLabs music minutes, so say
-  so and get a yes before the first generation. Offer the five styles by name: lift (bright pop), pulse
-  (driving electronic), breathe (calm piano), groove (light funk), horizon (hopeful orchestral).
-- No key, or the user prefers their own track: set `"music"` to their file. Do not suggest named
-  commercial songs.
-- Work with `--no-music` until the music is decided.
+With `"music_start": "auto"` (the default) the build finds where the track opens up and starts it so that
+moment lands on the first product clip. Work with `--no-music` until the music is decided.
 
 ## 2. Plan the minute, as a storyboard
 
@@ -109,7 +111,10 @@ HV webrec pangeai-video --name demo1 --url http://localhost:5173/ --steps rec/de
 
 The steps file drives the page; the script draws a pointer so every change on screen has a visible cause.
 Details and step types: `references/recording.md`. Use `{"focus": "css", "pad": 40, "aspect": "16:9"}` on
-the smallest element that contains the action; the result prints a ready `--crop` value for it. A page
+the smallest element that contains the action; the result prints a ready `--crop` value for it. Pointer travel takes longer over longer distances and
+rests briefly after a click, so plan about half a second to a second per move. The recorder runs the page ten times slower and captures every frame at 60 fps, so motion is smooth and at
+its true speed however slow the machine is; a 10 s recording takes about 100 s.
+An app that streams from a live server (chat tokens, progress from a backend) needs `--realtime`. A page
 that should be recorded in its dark theme takes `--scheme dark`; steps before `{"start": true}` set the
 page up without being recorded.
 
@@ -151,16 +156,15 @@ HV sheet pangeai-video            # contact sheet of the newest cut
 How it is put together, and why:
 
 - **ffmpeg does the cutting.** Segments are joined with a `filter_complex` concat and re-encoded
-  (`setsar=1,fps=30,format=yuv420p` per input). `-c copy` concat silently freezes frames when segments come
+  (`setsar=1,fps=60,format=yuv420p` per input). `-c copy` concat silently freezes frames when segments come
   from different encodes.
 - **HyperFrames only renders graphics**: title cards, a recording inside its panel with kicker and caption,
   the team card, intro and outro. Each beat is its own small composition in `hf/<id>/`, cached, so a change
   to one beat re-renders one beat.
 - A clip with `"frame": "full"` and no caption skips HyperFrames and goes through ffmpeg alone.
 - Music is trimmed to the film, brought to a steady level without flattening its dynamics, faded in
-  (0.4 s) and out (2.5 s). A generated score already matches the cut. For the user's own track, use
-  `music_start` in `video.json` (seconds skipped) to line its lift up with the first product clip; if it is
-  shorter than the film the script loops it and says so.
+  (0.4 s) and out (2.5 s). `music_start` in `video.json` is `"auto"` (lift lands on the first clip) or a
+  number of seconds to skip. A track shorter than the film is looped, with a note.
 - Intro and outro are ready-made files in `assets/` (`HV brand` re-renders them from the logo block).
 
 Always look at the sheet after a build. Things to catch: text running off or wrapping badly, a crop that

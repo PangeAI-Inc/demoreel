@@ -7,12 +7,13 @@
   "one_liner": "What it does, in one sentence.",
   "event": "Hackathon name",
   "music": "music/track.mp3",
-  "music_start": 0,
+  "music_start": "auto",
   "beats": [ ... ]
 }
 ```
 
-`music` is relative to the work folder or absolute. `music_start` skips that many seconds of the track.
+`music` is relative to the work folder or absolute (`HV music` sets it). `music_start` is `"auto"` (the
+track's lift is lined up with the first clip) or the number of seconds to skip.
 The intro (3 s) and outro (5 s) are added automatically; do not list them.
 
 ## Beat kinds

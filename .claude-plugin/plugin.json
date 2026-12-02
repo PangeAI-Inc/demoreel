@@ -1,7 +1,7 @@
 {
   "name": "demoreel",
   "description": "Turns a project into a 60-second demo video: real screen recordings cut with titles and captions, team card and a \"Created with PangeAI\" outro, set to your own music track.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": { "name": "PangeAI" },
   "homepage": "https://github.com/PangeAI-Inc/demoreel",
   "license": "MIT"
