@@ -10,6 +10,7 @@
   hv.py clip <dir> --src rec/demo1.mov --name demo1 --ss 3 --to 9 [--crop w:h:x:y] [--speed 1]
   hv.py build <dir> [--only id] [--draft] [--no-music]
   hv.py sheet <dir>                 contact sheet of the latest cut
+  hv.py music <dir> [--style lift|pulse|breathe|groove|horizon]   score the cut with ElevenLabs (needs ELEVENLABS_API_KEY)
   hv.py brand                       re-render assets/intro.mp4 and outro.mp4
 
 Cutting is plain ffmpeg. HyperFrames renders only the graphic beats
@@ -429,8 +430,15 @@ def cmd_build(a):
     if not a.no_music:
         ms = v.get("music_start") or 0
         cmd += ["-stream_loop", "-1", "-ss", str(ms), "-i", mp]
-        fc.append("[%d:a]atrim=duration=%.2f,asetpts=PTS-STARTPTS,loudnorm=I=-15:TP=-1.5:LRA=11,"
-                  "afade=t=in:d=0.4,afade=t=out:st=%.2f:d=2.5[a]" % (len(parts), total, total - 2.5))
+        det = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(ms), "-t", "%.2f" % total, "-i", mp, "-af", "volumedetect", "-vn", "-f", "null", "-"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+        mean = re.search(r"mean_volume: (-?[0-9.]+)", det)
+        peak = re.search(r"max_volume: (-?[0-9.]+)", det)
+        gain = 0.0
+        if mean and peak:
+            gain = min(-16.0 - float(mean.group(1)), -1.0 - float(peak.group(1)))
+        fc.append("[%d:a]atrim=duration=%.2f,asetpts=PTS-STARTPTS,volume=%.1fdB,"
+                  "afade=t=in:d=0.4,afade=t=out:st=%.2f:d=2.5[a]" % (len(parts), total, gain, total - 2.5))
         maps += ["-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
     slug = re.sub(r"[^a-z0-9]+", "-", v["project"].lower()).strip("-") or "video"
     n = 1
@@ -448,6 +456,87 @@ def cmd_build(a):
 
 def osa(s):
     return subprocess.run(["osascript", "-e", s], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.strip()
+
+
+MUSIC_STYLES = {
+    "lift": ("bright optimistic modern electronic pop, 118 BPM, plucked synth lead, warm bass, crisp light drums, claps",
+             "plucked synth motif", "a second, higher melody on a bell-like lead with a new chord progression"),
+    "pulse": ("driving minimal electronic, 124 BPM, tight sequenced arpeggio, deep clean sub bass, crisp hats, launch-film energy",
+              "filtered arpeggio", "the arpeggio moves up a key and a syncopated counter-line answers it"),
+    "breathe": ("calm airy cinematic, 92 BPM, soft felt piano, glassy pads, marimba plucks, light brushed percussion",
+                "felt piano motif", "strings take over the melody while the piano plays a new counter-figure"),
+    "groove": ("light funk, 108 BPM, bouncy electric bass, clean muted guitar chops, hand claps, electric piano stabs, tight dry drums",
+               "bass and finger snaps", "a horn-like synth riff trades phrases with the guitar over a new bass line"),
+    "horizon": ("hopeful hybrid orchestral, 100 BPM, pulsing string ostinato, warm analog bass, wide pads, piano accents, restrained modern drums",
+                "quiet string pulse and single piano notes", "brass-like pads lift the theme a third higher over bigger drums"),
+}
+
+
+def music_plan(d, v, style):
+    """Sections follow the cut: quiet under the titles, a lift on the first clip, a change halfway, a resolve on the team card."""
+    rows, total = timeline(d, v)
+    kinds = {b["id"]: b["kind"] for b in v["beats"]}
+    clips = [(t, du) for bid, t, du in rows if kinds.get(bid) == "clip"]
+    first = clips[0][0] if clips else INTRO_D + 8
+    last = clips[-1][0] + clips[-1][1] if clips else total - OUTRO_D - 8
+    mid = min((t for t, _ in clips), key=lambda t: abs(t - (first + last) / 2)) if len(clips) > 2 else (first + last) / 2
+    outro = total - OUTRO_D
+    base, seed, turn = MUSIC_STYLES[style]
+    cuts = [0, first, mid, last, outro, total + 2.5]
+    texts = [
+        "[Intro] Quiet and expectant: %s only. No drums, no bass. A riser builds through the last two seconds." % seed,
+        "[Drop] On the first beat the kick drum, bass and the whole arrangement hit at full energy with the main melody. Loud, confident, clear.",
+        "[Variation] Stays at full energy but changes: %s. A drum fill leads in." % turn,
+        "[Resolve] Broad and warm, the main melody returns slower and wider, drums thin out, a sense of arrival.",
+        "[Ending] One final resolved chord with a clean hit and a long natural tail. Nothing new starts.",
+    ]
+    chunks = []
+    for i in range(5):
+        dur = cuts[i + 1] - cuts[i]
+        if dur < 3 and chunks:
+            chunks[-1]["duration_ms"] += int(dur * 1000)
+            continue
+        chunks.append({"text": texts[i], "duration_ms": int(max(dur, 3) * 1000),
+                       "positive_styles": [base, "instrumental", "polished mix", "melodic variation between sections"],
+                       "negative_styles": ["vocals", "lyrics", "one loop repeated", "monotonous", "abrupt cut-off"]})
+    return chunks, total
+
+
+def cmd_music(a):
+    d, v = a.dir, load(a.dir)
+    if a.style not in MUSIC_STYLES:
+        sys.exit("Unknown style. Choose one of: " + ", ".join(MUSIC_STYLES))
+    chunks, total = music_plan(d, v, a.style)
+    print("Score for a %.1f s film, style %s:" % (total, a.style))
+    t = 0.0
+    for c in chunks:
+        print("  %5.1f s  %-10s %4.1f s" % (t, c["text"].split("]")[0] + "]", c["duration_ms"] / 1000)); t += c["duration_ms"] / 1000
+    key = os.environ.get("ELEVENLABS_API_KEY")
+    if a.plan_only:
+        print(json.dumps({"model_id": "music_v2_5", "composition_plan": {"chunks": chunks}}, indent=1)); return
+    if not key:
+        sys.exit("No ELEVENLABS_API_KEY in the environment. Set one (the track is generated on the user's own ElevenLabs "
+                 "account and counts against its music minutes), or ask the user for a track of their own.")
+    import urllib.request, urllib.error
+    body = json.dumps({"model_id": "music_v2_5", "composition_plan": {"chunks": chunks}}).encode()
+    req = urllib.request.Request("https://api.elevenlabs.io/v1/music?output_format=mp3_44100_192", data=body, method="POST",
+                                 headers={"xi-api-key": key, "Content-Type": "application/json"})
+    os.makedirs(os.path.join(d, "music"), exist_ok=True)
+    n = 1
+    while os.path.exists(os.path.join(d, "music", "%s_%d.mp3" % (a.style, n))):
+        n += 1
+    rel = os.path.join("music", "%s_%d.mp3" % (a.style, n))
+    print("generating %.0f s with ElevenLabs Music (about a minute)..." % t, flush=True)
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        sys.exit("ElevenLabs refused the request (%s): %s" % (e.code, e.read().decode("utf8", "replace")[:600]))
+    open(os.path.join(d, rel), "wb").write(data)
+    v["music"], v["music_start"] = rel, 0
+    json.dump(v, open(os.path.join(d, "video.json"), "w", encoding="utf8"), indent=2, ensure_ascii=False)
+    print("%s written and set as \"music\" in video.json. Next: hv.py build %s" % (os.path.join(d, rel), d))
+    print("If the cut changes length or the first clip moves, generate again so the lift still lands on it.")
 
 
 def cmd_record(a):
@@ -682,6 +771,7 @@ def main():
     p.add_argument("--to", type=float); p.add_argument("--crop"); p.add_argument("--speed", type=float, default=1); p.set_defaults(f=cmd_clip)
     p = sp.add_parser("build"); p.add_argument("dir"); p.add_argument("--only"); p.add_argument("--draft", action="store_true"); p.add_argument("--no-music", action="store_true"); p.set_defaults(f=cmd_build)
     p = sp.add_parser("sheet"); p.add_argument("dir"); p.add_argument("--step", type=float); p.set_defaults(f=cmd_sheet)
+    p = sp.add_parser("music"); p.add_argument("dir"); p.add_argument("--style", default="lift"); p.add_argument("--plan-only", action="store_true"); p.set_defaults(f=cmd_music)
     p = sp.add_parser("brand"); p.set_defaults(f=cmd_brand)
     a = ap.parse_args(); a.f(a)
 

@@ -34,11 +34,31 @@ Send one short message asking for:
 2. one sentence: what it does and for whom
 3. where it runs: a URL (localhost is fine) or the repo
 4. any footage or images of their own (optional)
-5. **music: one track, 60 s or longer, that they have the right to use**
+5. **music: a score generated for this film, or one track of their own** (60 s or longer, one they have
+   the right to use)
 
-Music is the only thing the user must supply; do not generate or pick it for them, and do not suggest
-named commercial songs. Everything else you can recover from the project: read the README and the code,
-start the app the way the README says, look at it. Work on the cut with `--no-music` until the track arrives.
+Everything except the music choice you can recover from the project: read the README and the code, start
+the app the way the README says, look at it.
+
+**Music.** The default is a score written to the cut:
+
+```bash
+HV music pangeai-video --style lift     # lift | pulse | breathe | groove | horizon
+```
+
+It reads the timings from `video.json` and asks ElevenLabs Music for five sections that follow the film:
+quiet under the titles, a drop on the first product clip, a real variation halfway through the clips, a
+resolve on the team card and a final chord under the outro. That is what keeps it from sounding like one
+loop. The track lands in `pangeai-video/music/` and is set in `video.json`. Run it once the clips are cut
+and the length is settled, and again if the first clip moves. `--plan-only` prints the plan without
+generating.
+
+- It needs `ELEVENLABS_API_KEY` in the environment and uses the user's own ElevenLabs music minutes, so say
+  so and get a yes before the first generation. Offer the five styles by name: lift (bright pop), pulse
+  (driving electronic), breathe (calm piano), groove (light funk), horizon (hopeful orchestral).
+- No key, or the user prefers their own track: set `"music"` to their file. Do not suggest named
+  commercial songs.
+- Work with `--no-music` until the music is decided.
 
 ## 2. Plan the minute, as a storyboard
 
@@ -137,9 +157,10 @@ How it is put together, and why:
   the team card, intro and outro. Each beat is its own small composition in `hf/<id>/`, cached, so a change
   to one beat re-renders one beat.
 - A clip with `"frame": "full"` and no caption skips HyperFrames and goes through ffmpeg alone.
-- Music is trimmed to the film, levelled, faded in (0.4 s) and out (2.5 s). Use `music_start` in
-  `video.json` (seconds skipped) to line the track's lift up with the first product clip. If the track is
-  shorter than the film the script loops it and says so; ask for a longer one.
+- Music is trimmed to the film, brought to a steady level without flattening its dynamics, faded in
+  (0.4 s) and out (2.5 s). A generated score already matches the cut. For the user's own track, use
+  `music_start` in `video.json` (seconds skipped) to line its lift up with the first product clip; if it is
+  shorter than the film the script loops it and says so.
 - Intro and outro are ready-made files in `assets/` (`HV brand` re-renders them from the logo block).
 
 Always look at the sheet after a build. Things to catch: text running off or wrapping badly, a crop that

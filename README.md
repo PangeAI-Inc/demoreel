@@ -17,15 +17,17 @@ Read time: 3 minutes.
   clean seconds are cut out. No mock-ups, no fake camera moves over screenshots.
 - **A storyboard first.** A low-fi hand-drawn `storyboard.html` with timings, so you agree on the beats before
   anything is recorded.
-- **Your music.** You supply one track, 60 seconds or longer; it is trimmed, levelled and faded to fit.
+- **Music written to the cut.** With an ElevenLabs API key, `hv.py music` generates a score whose sections
+  follow your film: quiet under the titles, a drop on the first product clip, a variation halfway, a resolve
+  on the team card. Five styles. Or supply one track of your own, 60 seconds or longer.
 
 **What it asks you for:** project name and team, one sentence about what it does, where it runs (URL or repo),
-and one music track. Everything else it finds in the project.
+and which music to use. Everything else it finds in the project.
 
 **What it refuses to do:**
 - Generate paid images, video or music without telling you the price and getting a yes.
 - Claim numbers, customers or speed the project does not have.
-- Pick or generate the music for you.
+- Generate music without asking: it uses your own ElevenLabs minutes.
 
 ---
 
@@ -61,6 +63,7 @@ Everything runs through `skills/demoreel/scripts/hv.py`; the film is described b
 | Record | `hv.py webrec` (web app, headless) or `hv.py record` (screen, window or region of any app) | `rec/*` |
 | Cut | `hv.py frames`, `hv.py clip` | `clips/*.mp4` |
 | Build | `hv.py build` | `out/<project>_vN.mp4` |
+| Music | `hv.py music` | a score generated to the cut's timings (needs `ELEVENLABS_API_KEY`) |
 | Check | `hv.py sheet` | a contact sheet of the cut |
 
 ffmpeg does the cutting. HyperFrames renders only the graphics (titles, the recording in its panel with
@@ -70,7 +73,8 @@ captions, team card, intro, outro), one small cached composition per beat.
 
 The code is MIT. The PangeAI logo and the intro and outro videos are not covered by MIT; see `LICENSE`
 for their terms. The Onest font is under the SIL Open Font License (`skills/demoreel/assets/fonts/LICENSE.txt`).
-The plugin bundles no music.
+The plugin bundles no music: the ElevenLabs Music Terms do not allow a collection of generated tracks to be
+handed to third parties, so each user generates the score for their own film on their own account.
 
 ## Known gaps
 
