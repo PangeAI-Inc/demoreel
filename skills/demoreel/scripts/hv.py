@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """demoreel: one tool, from video.json to a 60 s film.
 
+  hv.py doctor                      check ffmpeg, node and python before starting
   hv.py init <dir> --name "Project" --team "Ann, Bo" --line "What it does"
   hv.py storyboard <dir>            low-fi hand-drawn storyboard.html from video.json
   hv.py record <dir> --name demo1 --seconds 12 [--app Safari] [--region x,y,w,h]   any app or the whole screen
@@ -9,6 +10,8 @@
   hv.py clip <dir> --src rec/demo1.mov --name demo1 --ss 3 --to 9 [--crop w:h:x:y] [--speed 1]
   hv.py build <dir> [--only id] [--draft] [--no-music]
   hv.py sheet <dir>                 contact sheet of the latest cut
+  hv.py music                       list the royalty-free library and the score styles
+  hv.py music <dir> --track NAME    fetch a library track and set it; --score STYLE generates one with ElevenLabs
   hv.py brand                       re-render assets/intro.mp4 and outro.mp4
 
 Cutting is plain ffmpeg. HyperFrames renders only the graphic beats
@@ -20,9 +23,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 ASSETS = os.path.join(SKILL, "assets")
 HF = "hyperframes@0.9.7"
-W, H, FPS = 1920, 1080, 30
+W, H, FPS = 1920, 1080, 60
 INTRO_D, OUTRO_D = 3.0, 5.0
 G0, G1 = "#37E1FB", "#ACC893"
+WARNED = set()
+NPX = shutil.which("npx") or "npx"
+NPM = shutil.which("npm") or "npm"
 
 
 def run(cmd, **kw):
@@ -58,6 +64,31 @@ def esc(s):
     return html.escape(str(s), quote=False)
 
 
+def cmd_doctor(a):
+    ok = True
+    hint = {"darwin": "brew install %s", "win32": "winget install %s"}.get(sys.platform, "sudo apt install %s")
+    print("python   %s  %s" % ("ok     " if sys.version_info >= (3, 8) else "TOO OLD", sys.version.split()[0]))
+    ok &= sys.version_info >= (3, 8)
+    for tool, pkg in (("ffmpeg", "ffmpeg"), ("ffprobe", "ffmpeg"), ("node", "nodejs" if sys.platform.startswith("linux") else "node"), ("npx", "npm" if sys.platform.startswith("linux") else "node")):
+        path = shutil.which(tool)
+        print("%-8s %s  %s" % (tool, "ok     " if path else "MISSING", path or hint % pkg))
+        ok &= bool(path)
+    if shutil.which("ffmpeg"):
+        enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+        has = "libx264" in enc
+        print("libx264  %s" % ("ok" if has else "MISSING  this ffmpeg build has no H.264 encoder; install a full build"))
+        ok &= has
+    if shutil.which("node"):
+        v = subprocess.run(["node", "--version"], stdout=subprocess.PIPE, text=True).stdout.strip()
+        good = int(v.lstrip("v").split(".")[0] or 0) >= 18
+        print("node     %s  %s" % ("ok     " if good else "TOO OLD", v + ("" if good else " (need 18 or newer)")))
+        ok &= good
+    print("\nReady." if ok else "\nFix the lines above, then run doctor again.")
+    print("The first recording or build downloads about 500 MB (HyperFrames and its headless browser).")
+    if not ok:
+        sys.exit(1)
+
+
 def cmd_init(a):
     os.makedirs(a.dir, exist_ok=True)
     p = os.path.join(a.dir, "video.json")
@@ -66,21 +97,21 @@ def cmd_init(a):
     team = [t.strip() for t in (a.team or "").split(",") if t.strip()]
     v = {
         "project": a.name, "team": team, "one_liner": a.line or "",
-        "event": a.event or "", "music": "", "music_start": 0,
+        "event": a.event or "", "music": "", "music_start": "auto",
         "beats": [
-            {"id": "hook", "kind": "title", "dur": 4, "text": "What if *one sentence* did it?"},
+            {"id": "hook", "kind": "title", "dur": 4, "text": "REPLACE: the hook, a *feeling* or question"},
             {"id": "problem", "kind": "title", "dur": 5, "eyebrow": "The problem",
-             "text": "Today it takes *three tools* and an afternoon."},
+             "text": "REPLACE: one concrete *pain* today"},
             {"id": "name", "kind": "title", "dur": 3, "eyebrow": "Meet", "text": "*%s*" % a.name,
              "sub": a.line or ""},
-            {"id": "demo1", "kind": "clip", "src": "clips/demo1.mp4", "caption": "Ask in plain words.",
+            {"id": "demo1", "kind": "clip", "src": "clips/demo1.mp4", "dur": 6, "caption": "REPLACE: what clip 1 shows",
              "sketch": "what the recording shows"},
-            {"id": "demo2", "kind": "clip", "src": "clips/demo2.mp4", "caption": "Watch it work.",
+            {"id": "demo2", "kind": "clip", "src": "clips/demo2.mp4", "dur": 6, "caption": "REPLACE: what clip 2 shows",
              "sketch": "what the recording shows"},
-            {"id": "demo3", "kind": "clip", "src": "clips/demo3.mp4", "caption": "Get the answer.",
+            {"id": "demo3", "kind": "clip", "src": "clips/demo3.mp4", "dur": 6, "caption": "REPLACE: what clip 3 shows",
              "sketch": "what the recording shows"},
             {"id": "result", "kind": "title", "dur": 5, "eyebrow": "The result",
-             "text": "From an afternoon to *a minute*."},
+             "text": "REPLACE: what *changed*"},
             {"id": "team", "kind": "team", "dur": 5},
         ],
     }
@@ -91,14 +122,18 @@ def cmd_init(a):
 
 
 def beat_dur(d, b):
-    if b.get("dur"):
-        return float(b["dur"])
     if b["kind"] == "clip":
         p = os.path.join(d, b["src"])
-        if os.path.exists(p):
-            return round(probe(p)[0] - 0.05, 2)
-        return 8.0
-    return 4.0
+        if not os.path.exists(p):
+            return float(b.get("dur") or 6.0)
+        own = round(probe(p)[0] - 0.05, 2)
+        if b.get("dur") and float(b["dur"]) > own:
+            if b["id"] not in WARNED:
+                WARNED.add(b["id"])
+                print("  note: beat %s asks for %s s but its clip is %.2f s; using the clip length" % (b["id"], b["dur"], own))
+            return own
+        return float(b.get("dur") or own)
+    return float(b.get("dur") or 4.0)
 
 
 def timeline(d, v):
@@ -127,6 +162,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#0A0B0B}
 .g{background:linear-gradient(100deg,#37E1FB,#ACC893);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 /* gradient text is painted only inside the line box: pad it so descenders (g, p, y) are not cut */
 .g,.eb span,.kick span{padding:.14em 0 .24em;margin:-.14em 0 -.24em}
+.ti,.sub,.cap,.names{text-wrap:balance}
 .w{display:inline-block;white-space:pre;opacity:0}
 .stack{position:absolute;left:0;top:0;width:1920px;height:1080px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:38px;padding-bottom:20px}
 .eb{text-align:center;font-size:30px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;opacity:0}
@@ -137,6 +173,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#0A0B0B}
 .kick{position:absolute;left:0;width:1920px;text-align:center;font-size:28px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;opacity:0}
 .panel{position:absolute;border-radius:26px;overflow:hidden;box-shadow:0 50px 140px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.10);object-fit:cover;background:#111}
 .np{position:absolute;left:110px;bottom:104px;opacity:0;text-shadow:0 2px 24px rgba(0,0,0,.5)}
+.npl{position:absolute;left:160px;width:1600px;text-align:center;font-size:34px;font-weight:500;opacity:0}
 .np .n{font-size:46px;font-weight:600;letter-spacing:-.01em}.np .r{font-size:30px;font-weight:400;margin-top:6px}
 .names{width:1600px;text-align:center;font-size:48px;font-weight:500;line-height:1.5}
 .names span{display:inline-block;margin:0 26px;opacity:0}
@@ -193,9 +230,9 @@ def html_title(b, D):
     js = GLOW_JS % {"D": D}
     if b.get("eyebrow"):
         body += '<p class="eb" id="eb"><span>%s</span></p>' % esc(b["eyebrow"])
-        js += "show('#eb', 0.1);\n"
+        js += "show('#eb', 0);\n"
     body += '<p class="ti" id="ti" style="font-size:%dpx">%s</p>' % (size, words(b["text"]))
-    js += "rise('#ti .w', %s, 0.08);\n" % (0.3 if b.get("eyebrow") else 0.15)
+    js += "rise('#ti .w', %s, 0.08);\n" % (0.12 if b.get("eyebrow") else 0)
     if b.get("sub"):
         body += '<p class="sub" id="sub">%s</p>' % esc(b["sub"])
         js += "show('#sub', 1.0);\n"
@@ -207,7 +244,7 @@ def html_team(v, b, D):
     eb = b.get("eyebrow") or (("Built at " + v["event"]) if v.get("event") else "The team")
     body = GLOWS + '<div class="stack"><p class="eb" id="eb"><span>%s</span></p>' % esc(eb)
     body += '<p class="ti" id="ti" style="font-size:%dpx">%s</p>' % (title_size(v["project"]), words("*%s*" % v["project"]))
-    js = GLOW_JS % {"D": D} + "show('#eb', 0.1); rise('#ti .w', 0.3, 0.08);\n"
+    js = GLOW_JS % {"D": D} + "show('#eb', 0); rise('#ti .w', 0.12, 0.08);\n"
     if v.get("one_liner"):
         body += '<p class="sub" id="sub">%s</p>' % esc(v["one_liner"])
         js += "show('#sub', 0.9);\n"
@@ -220,18 +257,18 @@ def html_team(v, b, D):
 def html_clip(d, b, D, work):
     src = os.path.join(d, b["src"])
     _, cw, ch = probe(src)
-    shutil.copy(src, os.path.join(work, "assets", "clip.mp4"))
+    shutil.copy2(src, os.path.join(work, "assets", "clip.mp4"))
     cap, kick, np_ = b.get("caption"), b.get("kicker"), b.get("nameplate")
     full = b.get("frame") == "full"
     body, js = "", ""
     if full:
         st = "left:0;top:0;width:1920px;height:1080px;object-fit:cover"
         cls = "clip"
-        body += '<div class="full" style="background:linear-gradient(180deg,rgba(8,12,12,0) 55%,rgba(8,12,12,.62))"></div>'
+        body += '<div class="full" style="background:linear-gradient(180deg,rgba(8,12,12,0) 48%,rgba(8,12,12,.55) 72%,rgba(8,12,12,.92))"></div>'
         cap_top = 930
     else:
         top_pad = 110 if kick else 60
-        bot_pad = 190 if cap else 60
+        bot_pad = (190 if cap else 60) + (70 if np_ else 0)
         bw, bh = 1700, H - top_pad - bot_pad
         s = min(bw / cw, bh / ch)
         pw, ph = int(cw * s) // 2 * 2, int(ch * s) // 2 * 2
@@ -240,8 +277,8 @@ def html_clip(d, b, D, work):
         cls = "clip panel"
         body += GLOWS
         js += GLOW_JS % {"D": D}
-        js += "tl.fromTo('#v', { scale: 0.9, y: 44 }, { scale: 1, y: 0, duration: 0.5, ease: O }, 0); tl.fromTo('#v', { opacity: 0 }, { opacity: 1, duration: 0.07, ease: 'none' }, 0);\n"
-        cap_top = py + ph + (H - py - ph - 60) // 2 - 6
+        js += "tl.fromTo('#v', { scale: 0.9, y: 44 }, { scale: 1, y: 0, duration: 0.5, ease: O }, 0);\n"
+        cap_top = py + ph + (H - py - ph - 60 - (70 if np_ else 0)) // 2 - 6
         if kick:
             body += '<p class="kick" id="kick" style="top:%dpx"><span class="g">%s</span></p>' % (py - 62, esc(kick))
             js += "show('#kick', 0.05);\n"
@@ -249,8 +286,15 @@ def html_clip(d, b, D, work):
     if cap:
         body += '<p class="cap" id="cap" style="top:%dpx;text-shadow:0 2px 24px rgba(0,0,0,.5)">%s</p>' % (cap_top, words(cap).replace('class="w', 'style="opacity:1" class="w'))
         js += "show('#cap', 0.15);\n"
-    if np_:
-        body += '<div class="np" id="np"><p class="n">%s</p><p class="r">%s</p></div>' % (esc(np_.get("name", "")), esc(np_.get("role", "")))
+    if np_ and not full:
+        line = " · ".join(esc(x) for x in (np_.get("name"), np_.get("role")) if x)
+        body += '<p class="npl" id="np" style="top:%dpx">%s</p>' % ((cap_top + 86) if cap else cap_top, line)
+        js += "show('#np', 0.5);\n"
+    elif np_:
+        pos = ' style="bottom:auto;top:96px"' if cap else ""
+        if cap:
+            body += '<div class="full" style="background:linear-gradient(180deg,rgba(8,12,12,.8),rgba(8,12,12,0) 30%)"></div>'
+        body += '<div class="np" id="np"%s><p class="n">%s</p><p class="r">%s</p></div>' % (pos, esc(np_.get("name", "")), esc(np_.get("role", "")))
         js += "show('#np', 0.6); tl.to('#np', { opacity: 0, y: -10, duration: 0.3 }, %s);\n" % round(min(D - 0.5, 4.5), 2)
     return page(D, body, js, media=media)
 
@@ -260,7 +304,7 @@ def html_custom(d, b, D, work):
     ad = os.path.join(d, b.get("assets", "")) if b.get("assets") else None
     if ad and os.path.isdir(ad):
         for f in os.listdir(ad):
-            shutil.copy(os.path.join(ad, f), os.path.join(work, "assets", f))
+            shutil.copy2(os.path.join(ad, f), os.path.join(work, "assets", f))
     return page(D, rd("html"), rd("js"), css=rd("css"), media=rd("media"))
 
 
@@ -307,7 +351,7 @@ def render(html_s, work, out, png_frames=False, draft=False):
     open(os.path.join(work, "index.html"), "w", encoding="utf8").write(html_s)
     json.dump({"name": "hv", "private": True, "type": "module"}, open(os.path.join(work, "package.json"), "w"))
     json.dump({"paths": {"assets": "assets"}, "media": {"autoProxy": True}}, open(os.path.join(work, "hyperframes.json"), "w"))
-    cmd = ["npx", "--yes", HF, "render", "-o", os.path.abspath(out), "-f", str(FPS), "-q", "draft" if draft else "standard", "--quiet"]
+    cmd = [NPX, "--yes", HF, "render", "-o", os.path.abspath(out), "-f", str(FPS), "-q", "draft" if draft else "standard", "--quiet"]
     if png_frames:
         cmd += ["--video-frame-format", "png"]
     t = time.time()
@@ -336,6 +380,9 @@ def cmd_build(a):
     if not a.no_music and (not mp or not os.path.exists(mp)):
         sys.exit("No music. Ask the user for a track and set \"music\" in video.json "
                  "(or pass --no-music for a silent working cut).")
+    left = [b["id"] for b in v["beats"] if any("REPLACE:" in str(b.get(k, "")) for k in ("text", "sub", "caption", "eyebrow", "kicker"))]
+    if left:
+        sys.exit("These beats still carry template text (REPLACE: ...): %s. Rewrite them in video.json first." % ", ".join(left))
     seg = os.path.join(d, "seg"); os.makedirs(seg, exist_ok=True)
     os.makedirs(os.path.join(d, "out"), exist_ok=True)
     parts = [os.path.join(ASSETS, "intro.mp4")]
@@ -349,7 +396,7 @@ def cmd_build(a):
             continue
         k = b["kind"]
         if k == "clip" and not os.path.exists(os.path.join(d, b["src"])):
-            sys.exit("Clip %s is missing for beat %s. Record it (hv.py record + hv.py clip) or change the beat." % (b["src"], b["id"]))
+            sys.exit("Clip %s is missing for beat %s. Record it (hv.py webrec or hv.py record, then hv.py clip) or change the beat." % (b["src"], b["id"]))
         if k == "clip" and b.get("frame") == "full" and not b.get("caption") and not b.get("nameplate"):
             run(["ffmpeg", "-y", "-i", os.path.join(d, b["src"]), "-t", str(D), "-an", "-vf",
                  "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,fps=%d,format=yuv420p" % (W, H, W, H, FPS),
@@ -383,9 +430,21 @@ def cmd_build(a):
     maps = ["-map", "[v]"]
     if not a.no_music:
         ms = v.get("music_start") or 0
+        if ms == "auto":
+            lift = find_lift(mp)
+            t_first = next((t for (bid, t, du), b in zip(timeline(d, v)[0][1:], v["beats"]) if b["kind"] == "clip"), None)
+            ms = round(max(0.0, lift - t_first), 1) if (lift and t_first is not None) else 0
+            print("  music: lift found at %.1f s, first clip at %s s -> starting the track at %.1f s" % (lift, t_first, ms))
         cmd += ["-stream_loop", "-1", "-ss", str(ms), "-i", mp]
-        fc.append("[%d:a]atrim=duration=%.2f,asetpts=PTS-STARTPTS,loudnorm=I=-15:TP=-1.5:LRA=11,"
-                  "afade=t=in:d=0.4,afade=t=out:st=%.2f:d=2.5[a]" % (len(parts), total, total - 2.5))
+        det = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(ms), "-t", "%.2f" % total, "-i", mp, "-af", "volumedetect", "-vn", "-f", "null", "-"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+        mean = re.search(r"mean_volume: (-?[0-9.]+)", det)
+        peak = re.search(r"max_volume: (-?[0-9.]+)", det)
+        gain = 0.0
+        if mean and peak:
+            gain = min(-16.0 - float(mean.group(1)), -1.0 - float(peak.group(1)))
+        fc.append("[%d:a]atrim=duration=%.2f,asetpts=PTS-STARTPTS,volume=%.1fdB,"
+                  "afade=t=in:d=0.4,afade=t=out:st=%.2f:d=2.5[a]" % (len(parts), total, gain, total - 2.5))
         maps += ["-map", "[a]", "-c:a", "aac", "-b:a", "256k"]
     slug = re.sub(r"[^a-z0-9]+", "-", v["project"].lower()).strip("-") or "video"
     n = 1
@@ -403,6 +462,154 @@ def cmd_build(a):
 
 def osa(s):
     return subprocess.run(["osascript", "-e", s], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout.strip()
+
+
+MUSIC_STYLES = {
+    "lift": ("bright optimistic modern electronic pop, 118 BPM, plucked synth lead, warm bass, crisp light drums, claps",
+             "plucked synth motif", "a second, higher melody on a bell-like lead with a new chord progression"),
+    "pulse": ("driving minimal electronic, 124 BPM, tight sequenced arpeggio, deep clean sub bass, crisp hats, launch-film energy",
+              "filtered arpeggio", "the arpeggio moves up a key and a syncopated counter-line answers it"),
+    "breathe": ("calm airy cinematic, 92 BPM, soft felt piano, glassy pads, marimba plucks, light brushed percussion",
+                "felt piano motif", "strings take over the melody while the piano plays a new counter-figure"),
+    "groove": ("light funk, 108 BPM, bouncy electric bass, clean muted guitar chops, hand claps, electric piano stabs, tight dry drums",
+               "bass and finger snaps", "a horn-like synth riff trades phrases with the guitar over a new bass line"),
+    "horizon": ("hopeful hybrid orchestral, 100 BPM, pulsing string ostinato, warm analog bass, wide pads, piano accents, restrained modern drums",
+                "quiet string pulse and single piano notes", "brass-like pads lift the theme a third higher over bigger drums"),
+}
+
+
+MUSIC_FOLDER = "https://drive.google.com/drive/folders/1fNjpVAshPARBtsggm43HZbUT8vPjjaFt"
+MUSIC_FILE = "https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t"
+MUSIC_LIBRARY = [
+    ("a-different-life", "1iCKwMBs7ZzwO5v6jLyBDEDWGqFBUVFqs", "A Different Life", "Off Beat", "upbeat indie rock, guitars and piano", "instrumental"),
+    ("clearpath", "1soR_LrZPrmOQZEuenTv53gDmpyFzsEol", "Clearpath", "Nonak", "laid-back funk pop, clean and warm", "instrumental"),
+    ("when-in-france", "1qXqsCdMLlr6Pi4MqD0uxNk856g_trxch", "When In France", "Nonak", "stylish nu-disco funk, steady drive", "instrumental"),
+    ("nothing-can-stop-us", "1TQyixrvEntqMLly7sQhQI3DDbAgotnRu", "Nothing Can Stop Us", "Nonak", "nu-disco house, four-on-the-floor energy", "instrumental"),
+    ("visionary-connection", "1bJKykBlcP5nObVbdIJHilw_1m9rj87tC", "Visionary Connection", "Kike Gutz", "bright tropical house, late big drop", "instrumental"),
+    ("synergy-success", "16GipiPDJgYGVjU1KA-rG8je41S0N9Cky", "Synergy Success", "Kike Gutz", "optimistic pop, acoustic guitar and synths", "instrumental"),
+    ("growth-groove", "1EBZis3XJ4cX-wCioWTBnEdCGYNduLFbL", "Growth Groove", "Kike Gutz", "friendly indie pop, guitar and piano", "instrumental"),
+    ("winter-sports", "1o1g7XzC1BUBFLqo60RGk4F4fZzkjV0pD", "Winter Sports", "Nonak", "calm synth-pop, arpeggios, slow build", "instrumental"),
+    ("boyboy", "1mr5JdWWMqQh6bApuPVrM3dZUqLdxVmKP", "Boyboy", "Off Beat", "modern future bass, sleek and punchy", "wordless vocal chops"),
+    ("you-were-right", "1yX-efMwwVYz-HAOwY6WsIT2ZJt3B-Fp5", "You Were Right", "Off Beat", "future bass, ambient intro into a heavy drop", "wordless vocal chops"),
+]
+
+
+def find_lift(path, limit=45):
+    """Second where the track opens up (largest sustained jump in level), or 0 when it is steady."""
+    import struct
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-t", str(limit + 6), "-i", path, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                         stdout=subprocess.PIPE).stdout
+    n = len(raw) // 2
+    if n < 8000 * 12:
+        return 0.0
+    smp = struct.unpack("<%dh" % n, raw[:n * 2])
+    w = 4000
+    db = [20 * math.log10(max(math.sqrt(sum(x * x for x in smp[i:i + w]) / w), 1) / 32768) for i in range(0, n - w + 1, w)]
+    best, jump = 0, 0.0
+    for i in range(6, len(db) - 6):
+        j = sum(db[i:i + 6]) / 6 - sum(db[i - 6:i]) / 6
+        if j > jump:
+            best, jump = i, j
+    return best * 0.5 if jump >= 4 else 0.0
+
+
+def music_plan(d, v, style):
+    """Sections follow the cut: quiet under the titles, a lift on the first clip, a change halfway, a resolve on the team card."""
+    rows, total = timeline(d, v)
+    kinds = {b["id"]: b["kind"] for b in v["beats"]}
+    clips = [(t, du) for bid, t, du in rows if kinds.get(bid) == "clip"]
+    first = clips[0][0] if clips else INTRO_D + 8
+    last = clips[-1][0] + clips[-1][1] if clips else total - OUTRO_D - 8
+    mid = min((t for t, _ in clips), key=lambda t: abs(t - (first + last) / 2)) if len(clips) > 2 else (first + last) / 2
+    outro = total - OUTRO_D
+    base, seed, turn = MUSIC_STYLES[style]
+    cuts = [0, first, mid, last, outro, total + 2.5]
+    texts = [
+        "[Intro] Quiet and expectant: %s only. No drums, no bass. A riser builds through the last two seconds." % seed,
+        "[Drop] On the first beat the kick drum, bass and the whole arrangement hit at full energy with the main melody. Loud, confident, clear.",
+        "[Variation] Stays at full energy but changes: %s. A drum fill leads in." % turn,
+        "[Resolve] Broad and warm, the main melody returns slower and wider, drums thin out, a sense of arrival.",
+        "[Ending] One final resolved chord with a clean hit and a long natural tail. Nothing new starts.",
+    ]
+    chunks = []
+    for i in range(5):
+        dur = cuts[i + 1] - cuts[i]
+        if dur < 3 and chunks:
+            chunks[-1]["duration_ms"] += int(dur * 1000)
+            continue
+        chunks.append({"text": texts[i], "duration_ms": int(max(dur, 3) * 1000),
+                       "positive_styles": [base, "instrumental", "polished mix", "melodic variation between sections"],
+                       "negative_styles": ["vocals", "lyrics", "one loop repeated", "monotonous", "abrupt cut-off"]})
+    return chunks, total
+
+
+def cmd_music(a):
+    if not a.dir or not (a.track or a.score):
+        print("PangeAI music library (%s):\n" % MUSIC_FOLDER)
+        for name, _, title, artist, mood, voc in MUSIC_LIBRARY:
+            print("  %-22s %-22s %-10s %-44s %s" % (name, title, artist, mood, voc))
+        print("\n  hv.py music <dir> --track <name>\n\nOr a score generated to this cut with ElevenLabs (needs ELEVENLABS_API_KEY):\n")
+        print("  hv.py music <dir> --score " + " | ".join(MUSIC_STYLES))
+        return
+    d, v = a.dir, load(a.dir)
+    if a.track:
+        hit = next((t for t in MUSIC_LIBRARY if t[0] == a.track), None)
+        if not hit:
+            sys.exit("Unknown track. Choose one of: " + ", ".join(t[0] for t in MUSIC_LIBRARY))
+        import urllib.request
+        os.makedirs(os.path.join(d, "music"), exist_ok=True)
+        rel = os.path.join("music", hit[0] + ".mp3")
+        dst = os.path.join(d, rel)
+        if not os.path.exists(dst):
+            data = b""
+            try:
+                req = urllib.request.Request(MUSIC_FILE % hit[1], headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    data = r.read()
+            except Exception:
+                pass
+            if len(data) < 500000 or data[:1] == b"<":
+                sys.exit("Could not fetch %s: the library folder is not open to this machine. Open %s in a browser, "
+                         "download %s.mp3 and save it as %s, then run this again." % (hit[2], MUSIC_FOLDER, hit[0], dst))
+            open(dst, "wb").write(data)
+        v["music"], v["music_start"] = rel, "auto"
+        json.dump(v, open(os.path.join(d, "video.json"), "w", encoding="utf8"), indent=2, ensure_ascii=False)
+        print("%s by %s (%s) -> %s, set as \"music\" in video.json (music_start: auto)." % (hit[2], hit[3], hit[5], dst))
+        return
+    a.style = a.score
+    if a.style not in MUSIC_STYLES:
+        sys.exit("Unknown style. Choose one of: " + ", ".join(MUSIC_STYLES))
+    chunks, total = music_plan(d, v, a.style)
+    print("Score for a %.1f s film, style %s:" % (total, a.style))
+    t = 0.0
+    for c in chunks:
+        print("  %5.1f s  %-10s %4.1f s" % (t, c["text"].split("]")[0] + "]", c["duration_ms"] / 1000)); t += c["duration_ms"] / 1000
+    key = os.environ.get("ELEVENLABS_API_KEY")
+    if a.plan_only:
+        print(json.dumps({"model_id": "music_v2_5", "composition_plan": {"chunks": chunks}}, indent=1)); return
+    if not key:
+        sys.exit("No ELEVENLABS_API_KEY in the environment. Set one (the track is generated on the user's own ElevenLabs "
+                 "account and counts against its music minutes), or ask the user for a track of their own.")
+    import urllib.request, urllib.error
+    body = json.dumps({"model_id": "music_v2_5", "composition_plan": {"chunks": chunks}}).encode()
+    req = urllib.request.Request("https://api.elevenlabs.io/v1/music?output_format=mp3_44100_192", data=body, method="POST",
+                                 headers={"xi-api-key": key, "Content-Type": "application/json"})
+    os.makedirs(os.path.join(d, "music"), exist_ok=True)
+    n = 1
+    while os.path.exists(os.path.join(d, "music", "%s_%d.mp3" % (a.style, n))):
+        n += 1
+    rel = os.path.join("music", "%s_%d.mp3" % (a.style, n))
+    print("generating %.0f s with ElevenLabs Music (about a minute)..." % t, flush=True)
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        sys.exit("ElevenLabs refused the request (%s): %s" % (e.code, e.read().decode("utf8", "replace")[:600]))
+    open(os.path.join(d, rel), "wb").write(data)
+    v["music"], v["music_start"] = rel, 0
+    json.dump(v, open(os.path.join(d, "video.json"), "w", encoding="utf8"), indent=2, ensure_ascii=False)
+    print("%s written and set as \"music\" in video.json. Next: hv.py build %s" % (os.path.join(d, rel), d))
+    print("If the cut changes length or the first clip moves, generate again so the lift still lands on it.")
 
 
 def cmd_record(a):
@@ -446,33 +653,51 @@ def cmd_webrec(a):
     if not os.path.exists(os.path.join(deps, "node_modules", "puppeteer-core")):
         os.makedirs(deps, exist_ok=True)
         print("installing puppeteer-core (one time)...", flush=True)
-        run(["npm", "install", "--prefix", deps, "--no-audit", "--no-fund", "puppeteer-core@24"])
-    os.makedirs(os.path.join(a.dir, "rec"), exist_ok=True)
+        run([NPM, "install", "--prefix", deps, "--no-audit", "--no-fund", "puppeteer-core@24"])
     out = os.path.join(a.dir, "rec", a.name + ".mp4")
-    steps = a.steps if os.path.isabs(a.steps) else os.path.join(a.dir, a.steps)
+    steps = next((p for p in (a.steps, os.path.join(a.dir, a.steps)) if os.path.isfile(p)), None)
+    if not steps:
+        sys.exit("Steps file not found: %s (looked in the current folder and in %s)" % (a.steps, a.dir))
+    os.makedirs(os.path.join(a.dir, "rec"), exist_ok=True)
     w, h = (a.size or "1600x900").split("x")
     env = dict(os.environ)
+    if a.scheme:
+        env["HV_SCHEME"] = a.scheme
+    if a.realtime:
+        env["HV_REALTIME"] = "1"
     if not env.get("CHROME_PATH"):
-        subprocess.run(["npx", "--yes", HF, "browser", "ensure"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        r = subprocess.run(["npx", "--yes", HF, "browser", "path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        subprocess.run([NPX, "--yes", HF, "browser", "ensure"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        r = subprocess.run([NPX, "--yes", HF, "browser", "path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         cand = [l.strip() for l in r.stdout.splitlines() if os.path.isfile(l.strip())]
         if cand:
             env["CHROME_PATH"] = cand[-1]
-    print(run(["node", os.path.join(HERE, "record_web.mjs"), deps, a.url, steps, os.path.abspath(out), w, h], env=env).strip())
+    res = run(["node", os.path.join(HERE, "record_web.mjs"), deps, a.url, os.path.abspath(steps), os.path.abspath(out), w, h], env=env).strip()
+    print(res)
+    du, w, h = probe(out)
+    print("%.2f s, %dx%d; mark times are seconds into this file." % (du, w, h))
     print("Next: hv.py frames %s" % out)
 
 
 def cmd_frames(a):
     du, w, h = probe(a.video)
-    step = a.step or max(0.5, round(du / 24, 1))
-    n = int(du / step) + 1
+    t0 = max(0.0, getattr(a, "start", None) or 0.0)
+    t1 = min(du, getattr(a, "end", None) or du)
+    step = a.step or max(0.25, round((t1 - t0) / 24, 2))
+    times = []
+    t = t0
+    while t < t1 - 0.02:
+        times.append(round(t, 2)); t += step
     cols = 4
-    rows = math.ceil(n / cols)
+    rows = math.ceil(len(times) / cols)
     out = os.path.splitext(a.video)[0] + "_sheet.jpg"
-    run(["ffmpeg", "-y", "-i", a.video, "-vf", "fps=1/%s,scale=640:-2,tile=%dx%d:padding=6:color=white" % (step, cols, rows),
-         "-frames:v", "1", "-q:v", "3", out])
-    print("%s\n%dx%d source, %.1f s. Tiles read left to right, top to bottom, one every %s s (tile k = %s*k s), %d columns.\n"
-          "Tile width 640 px = %d source px, so source x = tile x * %.3f." % (out, w, h, du, step, step, cols, w, w / 640))
+    tmp = out + ".tiles"
+    shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+    for i, t in enumerate(times):
+        run(["ffmpeg", "-y", "-v", "error", "-ss", "%.3f" % t, "-i", a.video, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", os.path.join(tmp, "%04d.jpg" % i)])
+    run(["ffmpeg", "-y", "-v", "error", "-framerate", "1", "-i", os.path.join(tmp, "%04d.jpg"), "-vf", "tile=%dx%d:padding=6:color=white" % (cols, rows), "-frames:v", "1", "-q:v", "3", out])
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("%s\n%dx%d source, %.1f s. %d tiles, left to right, top to bottom, %d columns: tile k (from 0) is the frame at %s + %s*k s.\n"
+          "Tile width 640 px = %d source px, so source x = tile x * %.3f." % (out, w, h, du, len(times), cols, t0, step, w, w / 640))
 
 
 def cmd_clip(a):
@@ -600,6 +825,9 @@ def cmd_storyboard(a):
     out = os.path.join(d, "storyboard.html")
     open(out, "w", encoding="utf8").write(page_)
     print("%s  (%.1f s total)" % (out, total))
+    todo = [b["id"] for b in v["beats"] if b["kind"] == "clip" and not os.path.exists(os.path.join(d, b["src"]))]
+    if todo:
+        print("  not recorded yet, counted at their planned \"dur\" (6 s when unset): " + ", ".join(todo))
     for bid, t0, du in rows:
         print("  %-10s %s  %4.1f s" % (bid, mmss(t0), du))
 
@@ -607,16 +835,18 @@ def cmd_storyboard(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("doctor"); p.set_defaults(f=cmd_doctor)
     p = sp.add_parser("init"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--team"); p.add_argument("--line"); p.add_argument("--event"); p.add_argument("--force", action="store_true"); p.set_defaults(f=cmd_init)
     p = sp.add_parser("storyboard"); p.add_argument("dir"); p.set_defaults(f=cmd_storyboard)
     p = sp.add_parser("record"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--seconds", type=int, default=12)
     p.add_argument("--url"); p.add_argument("--region", help="x,y,w,h in screen points"); p.add_argument("--app", help="macOS: record this app's front window, e.g. Safari, Firefox, Simulator"); p.add_argument("--back", help="app to bring to front afterwards, e.g. Claude"); p.set_defaults(f=cmd_record)
-    p = sp.add_parser("webrec"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--url", required=True); p.add_argument("--steps", required=True); p.add_argument("--size"); p.set_defaults(f=cmd_webrec)
-    p = sp.add_parser("frames"); p.add_argument("video"); p.add_argument("--step", type=float); p.set_defaults(f=cmd_frames)
+    p = sp.add_parser("webrec"); p.add_argument("dir"); p.add_argument("--name", required=True); p.add_argument("--url", required=True); p.add_argument("--steps", required=True); p.add_argument("--size"); p.add_argument("--scheme", choices=["dark", "light"], help="prefers-color-scheme the page sees"); p.add_argument("--realtime", action="store_true", help="record in real time instead of frame by frame (for apps that stream from a live server)"); p.set_defaults(f=cmd_webrec)
+    p = sp.add_parser("frames"); p.add_argument("video"); p.add_argument("--step", type=float); p.add_argument("--from", dest="start", type=float); p.add_argument("--to", dest="end", type=float); p.set_defaults(f=cmd_frames)
     p = sp.add_parser("clip"); p.add_argument("dir"); p.add_argument("--src", required=True); p.add_argument("--name", required=True); p.add_argument("--ss", type=float, default=0)
     p.add_argument("--to", type=float); p.add_argument("--crop"); p.add_argument("--speed", type=float, default=1); p.set_defaults(f=cmd_clip)
     p = sp.add_parser("build"); p.add_argument("dir"); p.add_argument("--only"); p.add_argument("--draft", action="store_true"); p.add_argument("--no-music", action="store_true"); p.set_defaults(f=cmd_build)
     p = sp.add_parser("sheet"); p.add_argument("dir"); p.add_argument("--step", type=float); p.set_defaults(f=cmd_sheet)
+    p = sp.add_parser("music"); p.add_argument("dir", nargs="?"); p.add_argument("--track"); p.add_argument("--score"); p.add_argument("--plan-only", action="store_true"); p.set_defaults(f=cmd_music)
     p = sp.add_parser("brand"); p.set_defaults(f=cmd_brand)
     a = ap.parse_args(); a.f(a)
 
