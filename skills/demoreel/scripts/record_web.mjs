@@ -4,6 +4,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const [deps, url, stepsFile, out, w = '1600', h = '900'] = process.argv.slice(2);
+// The frames folder next to the output is deleted before and after recording, so it must be a new name in the same folder.
+const outAbs = path.resolve(out || '');
+const frames = outAbs.replace(/\.mp4$/, '_frames');
+if (!outAbs.endsWith('.mp4') || frames === outAbs || path.dirname(frames) !== path.dirname(outAbs)) {
+  console.error('Output must be a file path ending in .mp4: ' + out); process.exit(1);
+}
 const require = createRequire(path.join(deps, 'x.js'));
 const puppeteer = require('puppeteer-core');
 const W = +w, H = +h;
@@ -22,7 +28,6 @@ const chrome = process.env.CHROME_PATH || [
 if (!chrome) { console.error('No browser found; set CHROME_PATH to any Chromium-based browser'); process.exit(1); }
 
 const steps = JSON.parse(fs.readFileSync(stepsFile, 'utf8'));
-const frames = out.replace(/\.mp4$/, '_frames');
 fs.rmSync(frames, { recursive: true, force: true }); fs.mkdirSync(frames, { recursive: true });
 
 const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--hide-scrollbars', '--force-device-scale-factor=2'] });
