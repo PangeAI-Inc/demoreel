@@ -456,7 +456,7 @@ def cmd_build(a):
     print("\n%s  %.1f s%s" % (out, total, "" if 55 <= total <= 62 else "   <- target is 60 s, adjust beat durations"))
     if not a.no_music:
         md = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp]).strip())
-        if md - float(v.get("music_start", 0)) < total:
+        if md - float(ms) < total:
             print("NOTE: the track is shorter than the film and was looped; ask for a longer one or shorten the cut.")
 
 
