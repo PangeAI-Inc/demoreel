@@ -18,7 +18,8 @@ The intro (3 s) and outro (5 s) are added automatically; do not list them.
 
 ## Beat kinds
 
-Every beat needs a unique `id` (it names the segment file) and a `kind`.
+Every beat needs a unique `id` (it names the segment file) and a `kind`. The id is a plain name such as
+`demo1`: not `.` or `..`, and no `/`, `\` or `:`.
 
 ### title
 

@@ -69,6 +69,15 @@ def plain_name(s):
     return isinstance(s, str) and s not in ("", ".", "..") and not any(c in s for c in "/\\:\0")
 
 
+def inside(root, p):
+    """True when p resolves to a path strictly inside root."""
+    root, p = os.path.realpath(root), os.path.realpath(p)
+    try:
+        return p != root and os.path.commonpath([root, p]) == root
+    except ValueError:
+        return False
+
+
 def cmd_doctor(a):
     ok = True
     hint = {"darwin": "brew install %s", "win32": "winget install %s"}.get(sys.platform, "sudo apt install %s")
@@ -381,6 +390,10 @@ def cmd_brand(a):
 
 def cmd_build(a):
     d, v = a.dir, load(a.dir)
+    for b in v["beats"]:
+        if not plain_name(b.get("id")):
+            sys.exit("Beat id %s in video.json is not a plain name. An id names files inside the work folder, "
+                     "so it cannot be empty, \".\" or \"..\", or contain \"/\", \"\\\" or \":\"." % json.dumps(b.get("id")))
     mp = resolve_music(d, v)
     if not a.no_music and (not mp or not os.path.exists(mp)):
         sys.exit("No music. Ask the user for a track and set \"music\" in video.json "
@@ -394,6 +407,8 @@ def cmd_build(a):
     for b in v["beats"]:
         D = beat_dur(d, b)
         out = os.path.join(seg, b["id"] + ".mp4")
+        if not inside(seg, out) or not inside(os.path.join(d, "hf"), os.path.join(d, "hf", b["id"])):
+            sys.exit("Beat id %s would write outside %s; rename it." % (json.dumps(b["id"]), d))
         parts.append(out)
         if a.only and b["id"] != a.only:
             if not os.path.exists(out):

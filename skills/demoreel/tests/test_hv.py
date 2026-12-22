@@ -45,6 +45,50 @@ class Base(unittest.TestCase):
             return json.load(f)
 
 
+class BeatId(Base):
+    def test_unsafe_ids_rejected(self):
+        victim = os.path.join(self.tmp, "victim.mp4")
+        with open(victim, "w") as f:
+            f.write("original")
+        for bid in ("../victim", "../../victim", "a/b", "a\\b", os.path.join(self.tmp, "abs"), "C:x", "..", ".", "", None, 7):
+            beat = {"kind": "title", "dur": 2, "text": "Hello"}
+            if bid is not None:
+                beat["id"] = bid
+            self.set_video(beats=[beat])
+            r = hv("build", self.proj, "--no-music")
+            self.assertNotEqual(r.returncode, 0, bid)
+            self.assertIn("is not a plain name", r.stderr, bid)
+        with open(victim) as f:
+            self.assertEqual(f.read(), "original")
+        self.assertFalse(os.path.exists(os.path.join(self.proj, "seg")))
+        self.assertFalse(os.path.exists(os.path.join(self.proj, "hf")))
+
+    def test_segment_symlink_out_of_project_refused(self):
+        victim = os.path.join(self.tmp, "victim.mp4")
+        with open(victim, "w") as f:
+            f.write("original")
+        os.makedirs(os.path.join(self.proj, "seg"))
+        try:
+            os.symlink(victim, os.path.join(self.proj, "seg", "hook.mp4"))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not available")
+        self.set_video(beats=[{"id": "hook", "kind": "title", "dur": 2, "text": "Hello"}])
+        r = hv("build", self.proj, "--no-music")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("would write outside", r.stderr)
+        with open(victim) as f:
+            self.assertEqual(f.read(), "original")
+
+    @unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg and ffprobe")
+    def test_plain_id_builds(self):
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60", "-t", "2", "-pix_fmt", "yuv420p",
+               os.path.join(self.proj, "clips", "demo1.mp4"))
+        self.set_video(beats=[{"id": "demo-1.v2_b", "kind": "clip", "src": "clips/demo1.mp4", "frame": "full", "dur": 1}])
+        r = hv("build", self.proj, "--no-music")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.proj, "seg", "demo-1.v2_b.mp4")))
+
+
 class WebrecName(Base):
     def test_unsafe_names_rejected(self):
         steps = os.path.join(self.proj, "rec", "s.steps.json")
