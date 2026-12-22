@@ -64,6 +64,11 @@ def esc(s):
     return html.escape(str(s), quote=False)
 
 
+def plain_name(s):
+    """True for a name that stays a single file or folder inside the folder it is joined to."""
+    return isinstance(s, str) and s not in ("", ".", "..") and not any(c in s for c in "/\\:\0")
+
+
 def cmd_doctor(a):
     ok = True
     hint = {"darwin": "brew install %s", "win32": "winget install %s"}.get(sys.platform, "sudo apt install %s")
@@ -649,6 +654,8 @@ def cmd_record(a):
 
 
 def cmd_webrec(a):
+    if not plain_name(a.name):
+        sys.exit("--name must be a plain file name such as demo1, without folders or \"..\": %s" % json.dumps(a.name))
     deps = os.path.join(os.path.expanduser("~"), ".cache", "demoreel")
     if not os.path.exists(os.path.join(deps, "node_modules", "puppeteer-core")):
         os.makedirs(deps, exist_ok=True)

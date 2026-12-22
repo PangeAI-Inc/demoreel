@@ -45,6 +45,37 @@ class Base(unittest.TestCase):
             return json.load(f)
 
 
+class WebrecName(Base):
+    def test_unsafe_names_rejected(self):
+        steps = os.path.join(self.proj, "rec", "s.steps.json")
+        with open(steps, "w") as f:
+            f.write("[]")
+        for name in ("../../escaped", "../x", "a/b", "a\\b", "/tmp/x", "..", ".", ""):
+            r = hv("webrec", self.proj, "--name", name, "--url", "about:blank", "--steps", steps)
+            self.assertNotEqual(r.returncode, 0, name)
+            self.assertIn("--name must be a plain file name", r.stderr, name)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "escaped.mp4")))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class RecordWebOutput(unittest.TestCase):
+    def test_refuses_output_without_mp4(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            victim = os.path.join(tmp, "victim")
+            os.makedirs(victim)
+            marker = os.path.join(victim, "marker.txt")
+            with open(marker, "w") as f:
+                f.write("keep")
+            for out in (victim, victim + "/", os.path.join(tmp, "x.mov")):
+                # deps points nowhere: the output check has to fail before puppeteer is even loaded
+                r = subprocess.run(["node", os.path.join(SCRIPTS, "record_web.mjs"), os.path.join(tmp, "nodeps"),
+                                    "about:blank", os.path.join(tmp, "none.json"), out],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                self.assertNotEqual(r.returncode, 0, out)
+                self.assertIn("Output must be a file path ending in .mp4", r.stderr, out)
+            self.assertTrue(os.path.exists(marker))
+
+
 @unittest.skipUnless(HAVE_FFMPEG, "needs ffmpeg and ffprobe")
 class MusicStartAuto(Base):
     def setUp(self):

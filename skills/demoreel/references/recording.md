@@ -7,7 +7,7 @@ HV webrec <dir> --name demo1 --url <url> --steps rec/demo1.steps.json [--size 16
 ```
 
 Opens the URL in a headless browser at 2x pixel density (a 1600x900 viewport records at 3200x1800), runs the
-steps, and writes `rec/demo1.mp4` at 60 fps.
+steps, and writes `rec/demo1.mp4` at 60 fps. `--name` is a plain file name, without folders or `..`.
 
 Recording is frame by frame: the page runs ten times slower than normal (its clock, timers, animation
 frames and CSS animations are all slowed together) and one frame is captured for every sixtieth of a second
